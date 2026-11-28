@@ -83,7 +83,7 @@ _DEFAULT_TAIL = re.compile(
 
 
 def _hash_description(text: str) -> str:
-    return hashlib.sha256(text.encode()).hexdigest()
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def _param_key(description: str, default: Any) -> str:

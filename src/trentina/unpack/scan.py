@@ -175,6 +175,7 @@ _TOKEN = re.compile(
 )
 _BASE64 = re.compile(r"[A-Za-z0-9+/]+={0,2}")
 _BASE32 = re.compile(r"[A-Z2-7]+={0,6}")
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 _HEX = re.compile(r"[0-9a-fA-F]+")
 
 # Ascii85 and base85 are a second pass (``_ascii85_pass``): their alphabets are
@@ -878,7 +879,8 @@ def _cipher(
     plain = decode(token)
     if not plain:
         return None
-    text = _as_text(plain.encode("utf-8"))
+    # A sneaky-bits or zalgo run can yield a lone surrogate; U+FFFD keeps the rest readable.
+    text = _as_text(_LONE_SURROGATE.sub("\ufffd", plain).encode("utf-8"))
     return None if text is None else _text(text, depth, state)
 
 

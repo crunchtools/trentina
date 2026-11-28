@@ -16,6 +16,7 @@ from .base import (
     enforce_no_tools,
     envelope,
     status_error,
+    well_formed,
 )
 
 ANTHROPIC_API_BASE = "https://api.anthropic.com/v1"
@@ -65,6 +66,7 @@ class AnthropicProvider(Provider):
             "temperature": temperature,
         }
 
+        request_body = well_formed(request_body)
         enforce_no_tools(request_body)
 
         try:

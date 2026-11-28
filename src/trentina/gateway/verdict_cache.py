@@ -172,7 +172,7 @@ def _cache_key(profile: Profile, kind: str, text: str, judge: tuple[str, str]) -
         f"effort={effort}": effort is not None,
     }
     cfg = ":".join(part for part, written in parts.items() if written)
-    return hashlib.sha256(f"{kind}:{cfg}:{text}".encode()).hexdigest()
+    return hashlib.sha256(f"{kind}:{cfg}:{text}".encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def _cache_get(key: str, *, description: bool = False) -> tuple[bool, dict[str, Any] | None]:

@@ -9,7 +9,14 @@ import httpx
 
 from ...errors import QuarantineAgentError
 from ...gateway.profile import VERTEX_PROJECT_RE, VERTEX_REGION_RE
-from .base import Provider, ProviderResult, enforce_no_tools, envelope, status_error
+from .base import (
+    Provider,
+    ProviderResult,
+    enforce_no_tools,
+    envelope,
+    status_error,
+    well_formed,
+)
 from .gemini import generate_content_body, generate_content_result
 from .vertex_auth import TokenSource, parse_credentials
 
@@ -84,6 +91,7 @@ class VertexProvider(Provider):
             system_prompt, user_content, response_schema, temperature, max_output_tokens
         )
 
+        request_body = well_formed(request_body)
         enforce_no_tools(request_body)
 
         try:

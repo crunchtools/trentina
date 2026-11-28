@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import http.server
 import io
 import json
@@ -574,3 +575,8 @@ def test_a_failed_detection_read_gives_an_empty_summary(caplog: pytest.LogCaptur
     finally:
         empty.close()
     assert "detection summary unavailable" in caplog.text
+
+
+def test_fingerprint_survives_a_lone_surrogate_and_keeps_existing_values() -> None:
+    assert len(telemetry.fingerprint("run-\ud83d")) == 16
+    assert telemetry.fingerprint("run-café") == hashlib.sha256("run-café".encode()).hexdigest()[:16]

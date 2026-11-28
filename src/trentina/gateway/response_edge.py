@@ -79,6 +79,11 @@ class ResponseScan:
     tool_name: str
 
 
+def _short_hash(text: str) -> str:
+    """16 hex of SHA-256, ``surrogatepass`` so a lone surrogate keys, not raises (#966)."""
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+
+
 def _binary_only(
     unscannable: dict[str, int], unread: set[str], posture: Posture
 ) -> IngressDecision:
@@ -212,13 +217,13 @@ async def prepare_response_scan(
     # briefed L3 differently may be judged differently (#204). So is the
     # profile (#291): a hit answers in milliseconds and a miss in seconds, so
     # a shared key told B which of N objects A had fetched.
-    briefing = hashlib.sha256((l3_context or "").encode()).hexdigest()[:16]
+    briefing = _short_hash(l3_context or "")
     key = _cache_key(
         profile,
         # The source too, when the call names one: a hit records nothing, and
         # the same text from another URL must still reach that URL's row.
         f"response:{profile.name}:{mode.value}:{provenance.value}:{briefing}"
-        + (f":{hashlib.sha256(source.encode()).hexdigest()[:16]}" if source else ""),
+        + (f":{_short_hash(source)}" if source else ""),
         joined
         + json.dumps(unscannable, sort_keys=True)
         + (json.dumps(asdict(hidden), sort_keys=True) if hidden is not None else ""),

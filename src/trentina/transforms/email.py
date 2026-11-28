@@ -179,7 +179,7 @@ class EmailProcessor(Transform):
 
     async def run(self, payload: str, _ctx: TransformContext) -> TransformResult:
         # Reduction is driven by the payload's shape; it reads no job context.
-        bytes_in = len(payload.encode("utf-8"))
+        bytes_in = len(payload.encode("utf-8", "surrogatepass"))
         lines = payload.split("\n")
 
         if len(lines) < _MIN_LINES:
@@ -194,7 +194,7 @@ class EmailProcessor(Transform):
             return Declined("nothing_repetitive")
 
         reduced = "\n".join(kept)
-        bytes_out = len(reduced.encode("utf-8"))
+        bytes_out = len(reduced.encode("utf-8", "surrogatepass"))
 
         if bytes_in > 0 and bytes_out >= bytes_in:
             return Declined(

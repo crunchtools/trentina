@@ -208,7 +208,7 @@ class HtmlProcessor(Transform):
 
     async def run(self, payload: str, _ctx: TransformContext) -> TransformResult:
         # Conversion is driven by the payload's shape; it reads no job context.
-        if len(payload.encode("utf-8")) > _MAX_PARSE_BYTES:
+        if len(payload.encode("utf-8", "surrogatepass")) > _MAX_PARSE_BYTES:
             # A required converter cannot excuse itself on size: padding a
             # payload past the parse cap must not be a way around it. Failed,
             # so a floor refuses rather than delivers the unconverted markup.

@@ -269,3 +269,11 @@ class TestDeclineLogLine:
             Declined("not_email"),
         )
         assert _describe_decline(record) == "email:not_email"
+
+
+@pytest.mark.asyncio
+class TestLoneSurrogate:
+    async def test_a_lone_surrogate_in_a_tool_response_does_not_raise(self) -> None:
+        out = await _run(_profile(PreProcessConfig(enabled=True)), text=LOGGY + "\n\ud83d")
+        assert out.applied is True
+        assert out.sidecar["bytes_out"] < out.sidecar["bytes_in"]

@@ -685,3 +685,11 @@ class TestOneOwnerNeverReadsAnothersCompression:
         through_the_link = compress_tools(derived, [_tool("t", original)])
 
         assert through_the_link[0]["description"] == "Short."
+
+
+def test_hash_description_survives_a_lone_surrogate_and_keeps_existing_hashes() -> None:
+    assert (
+        _hash_description("café \U0001f600")
+        == hashlib.sha256("café \U0001f600".encode()).hexdigest()
+    )
+    assert len(_hash_description("tool \ud83d")) == 64

@@ -87,7 +87,7 @@ class SummarizeProcessor(Transform):
     kind = Kind.TEXT
 
     async def run(self, payload: str, ctx: TransformContext) -> TransformResult:
-        bytes_in = len(payload.encode("utf-8"))
+        bytes_in = len(payload.encode("utf-8", "surrogatepass"))
 
         if bytes_in < _MIN_BYTES:
             return Declined("too_small")
@@ -115,7 +115,7 @@ class SummarizeProcessor(Transform):
         if not summary:
             return Failed("empty_summary")
 
-        bytes_out = len(summary.encode("utf-8"))
+        bytes_out = len(summary.encode("utf-8", "surrogatepass"))
         usage = parsed.get("usage") or {}
         details: dict[str, int | float | str] = {
             "input_tokens": int(usage.get("input_tokens") or 0),

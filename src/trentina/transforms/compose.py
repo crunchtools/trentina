@@ -115,7 +115,7 @@ async def run_transforms(
     a processor that fails is logged and recorded as ``Failed``, and the
     payload is carried through unchanged (a floor call site refuses on it)."""
     ctx = ctx or TransformContext()
-    bytes_in = len(content.encode("utf-8"))
+    bytes_in = len(content.encode("utf-8", "surrogatepass"))
 
     if strategy == "none" or not processors:
         return TransformOutcome(content=content, bytes_in=bytes_in, bytes_out=bytes_in)
@@ -134,7 +134,7 @@ async def run_transforms(
         content=final,
         results=records,
         bytes_in=bytes_in,
-        bytes_out=len(final.encode("utf-8")),
+        bytes_out=len(final.encode("utf-8", "surrogatepass")),
     )
 
 
@@ -222,7 +222,7 @@ async def _auto(
         return records
 
     for processor in metered:
-        if len(current.encode("utf-8")) <= ctx.target_bytes:
+        if len(current.encode("utf-8", "surrogatepass")) <= ctx.target_bytes:
             break
         record = await _run_one(processor, current, ctx)
         records.append(record)

@@ -201,3 +201,8 @@ def test_the_worker_environment_holds_no_credential() -> None:
     """The child the worker runs in carries only the import path, no secret."""
     env = child.environment()
     assert not any("KEY" in k or "TOKEN" in k or "SECRET" in k for k in env)
+
+
+def test_a_lone_surrogate_is_counted_not_raised_by_the_amplification_cap() -> None:
+    result = _run(Harnessed(_Inner("ok")), "abc\ud83d")
+    assert isinstance(result, Applied)

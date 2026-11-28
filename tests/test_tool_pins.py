@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import pathlib
 import sqlite3
 import time
@@ -549,3 +550,12 @@ class TestTheBatchWriteIsAllOrNothing:
             row["tool"]: row["state"] for row in perimeter_db.list_pending_pins(backend_id(URL))
         }
         assert states == {"a": perimeter_db.PIN_PENDING, "b": perimeter_db.PIN_REJECTED}
+
+
+def test_a_lone_surrogate_in_a_tool_is_hashed_not_raised() -> None:
+    tool = {"name": "t", "description": "bad \ud83d"}
+    assert len(tool_pins.digest(tool_pins.canonical(tool))) == 64
+    assert len(tool_pins.backend_id("http://h/\ud83d")) == 64
+    ok = '{"name":"café \U0001f600"}'
+    assert tool_pins.digest(ok) == hashlib.sha256(ok.encode()).hexdigest()
+    assert tool_pins.backend_id("http://h") == hashlib.sha256(b"http://h").hexdigest()

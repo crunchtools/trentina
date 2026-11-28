@@ -675,3 +675,15 @@ class TestAnAttackInALog:
         delivered = json.loads(result.content)["logs"]
         assert delivered.count(_NEEDLE) >= 3
         assert "30x: " in delivered
+
+
+class TestLoneSurrogate:
+    """A str out of json.loads can hold a lone surrogate; counting its bytes must not raise."""
+
+    async def test_a_lone_surrogate_in_a_reduced_document_is_counted(self) -> None:
+        result = await _run(_issues(200, summary="Build failed \ud83d"))
+        assert isinstance(result, Applied)
+
+    async def test_a_lone_surrogate_in_an_unchanged_document_is_counted(self) -> None:
+        result = await _run('{"a":"\\ud83d"}')
+        assert isinstance(result, Applied)

@@ -139,6 +139,31 @@ class TestPetitReduction:
         assert target not in result.content
 
 
+class TestLoneSurrogate:
+    async def test_petit_counts_a_lone_surrogate_without_raising(self) -> None:
+        payload = _syslog(500, extra=["lone \ud83d here"])
+        result = await PetitProcessor().run(payload, TransformContext())
+        assert isinstance(result, Applied)
+
+    async def test_run_transforms_counts_a_lone_surrogate_without_raising(self) -> None:
+        outcome = await run_transforms(
+            _syslog(500, extra=["lone \ud83d here"]),
+            processors=[PetitProcessor()],
+            strategy="chain",
+        )
+        assert outcome.bytes_in > outcome.bytes_out > 0
+
+    async def test_auto_budget_check_counts_a_lone_surrogate(self) -> None:
+        summarizer = _FakeSummarizer()
+        await run_transforms(
+            _syslog(500, extra=["lone \ud83d here"]),
+            processors=[PetitProcessor(), summarizer],
+            strategy="auto",
+            ctx=TransformContext(target_bytes=10),
+        )
+        assert summarizer.calls == 1
+
+
 class TestPetitLibraryContract:
     """Properties that come from grouping being petit's job rather than
     ours. Each one is a defect we found in the published library before

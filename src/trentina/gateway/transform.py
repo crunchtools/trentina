@@ -272,7 +272,7 @@ async def transform_response(
     if not (required or optional):
         return TransformOutcome(content_blocks=content_blocks)
     targets = _text_blocks(content_blocks)
-    lengths = [len(t.encode("utf-8")) for _, t in targets]
+    lengths = [len(t.encode("utf-8", "surrogatepass")) for _, t in targets]
     if minify is None and sum(lengths) < cfg.min_bytes:
         optional = []
     if not targets or not (required or optional):
@@ -323,7 +323,7 @@ async def _transform_blocks(
         results.extend(block.results)
         metered = metered or block.metered
         sizes[0] += length
-        sizes[1] += len(block.content.encode("utf-8"))
+        sizes[1] += len(block.content.encode("utf-8", "surrogatepass"))
         if block.content != text:
             new_blocks[idx] = {**new_blocks[idx], "text": block.content}
     outcome = _account(ctx.source, content_blocks, new_blocks, results, metered, *sizes)

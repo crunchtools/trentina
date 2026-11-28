@@ -184,3 +184,10 @@ class TestProperties:
         )
         result = await _run(payload)
         assert isinstance(result, TransformResult)
+
+
+class TestLoneSurrogate:
+    async def test_a_lone_surrogate_is_counted_not_raised(self) -> None:
+        result = await _run(_thread() + "\n\ud83d")
+        assert isinstance(result, Applied)
+        assert "\ud83d" in result.content
