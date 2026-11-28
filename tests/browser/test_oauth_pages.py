@@ -18,7 +18,7 @@ from urllib.parse import urlencode
 import httpx
 import pytest
 
-from trentina.gateway import page
+from trentina.gateway.mark import MARK_DATA_URI
 
 CALLBACK = "https://claude.ai/api/mcp/auth_callback"
 
@@ -73,7 +73,7 @@ def test_both_decisions_can_be_tapped(browser: Any, oauth_proxy: str, width: int
         tab.goto(_authorize_url(oauth_proxy))
         assert "/consent" in tab.url
         assert tab.locator("h1").inner_text() == "Application Access Request"
-        assert tab.locator("img.logo").get_attribute("src") == page.MARK_DATA_URI
+        assert tab.locator("img.logo").get_attribute("src") == MARK_DATA_URI
         for button in (".btn-approve", ".btn-deny"):
             tappable = tab.evaluate(_TAPPABLE, button)
             assert tappable["width"] > 0 and tappable["height"] > 0

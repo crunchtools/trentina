@@ -28,6 +28,7 @@ from starlette.testclient import TestClient
 
 from trentina.gateway import consent_ui, page
 from trentina.gateway.loader import GatewayConfig
+from trentina.gateway.mark import MARK_DATA_URI
 from trentina.gateway.profile import AuthConfig, OAuthConfig, Profile
 
 BASE = "https://mcp.example.com"
@@ -37,7 +38,7 @@ HTML = {"accept": "text/html"}
 
 def assert_trentina(body: str) -> None:
     """The look, and none of fastmcp's."""
-    assert page.MARK_DATA_URI in body
+    assert MARK_DATA_URI in body
     assert page.TOKENS in body
     assert FASTMCP_LOGO_URL not in body
     assert "gofastmcp.com/assets" not in body
@@ -200,7 +201,7 @@ class TestFastmcpPages:
         )
         assert resp.status_code == 400
         assert resp.headers["content-type"].startswith("application/json")
-        assert page.MARK_DATA_URI not in resp.text
+        assert MARK_DATA_URI not in resp.text
 
     @pytest.mark.parametrize(
         "params",

@@ -49,6 +49,7 @@ from typing import Any
 
 from ..logsafe import exc_kind, exc_where
 from . import page
+from .mark import MARK_DATA_URI
 
 logger = logging.getLogger(__name__)
 
@@ -125,7 +126,7 @@ def brand(text: str) -> str | None:
     Only presentation changes: the logo, the styles, and a document around a
     bare fragment. Every word, form field and link fastmcp wrote stays.
     """
-    if page.MARK_DATA_URI in text:
+    if MARK_DATA_URI in text:
         return None
     if _BARE_ERROR.match(text) and "<html" not in text.lower():
         return page.render("Error", text)
