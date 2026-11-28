@@ -644,6 +644,7 @@ def is_blocked(source: str, profile: str | None, *, gateway_wide: bool = False) 
     """
     db = get_db()
     _maybe_sweep(db)
+    source = _storable(source) or ""
     query = (
         "SELECT 1 FROM detections WHERE source = ? AND blocked = 1 "
         "AND detected_at > ?{profile_clause} LIMIT 1"
@@ -657,6 +658,19 @@ def is_blocked(source: str, profile: str | None, *, gateway_wide: bool = False) 
     else:
         return False
     return row is not None
+
+
+def _storable(value: str | None) -> str | None:
+    """*value* with a lone surrogate written as a ``\\udXXX`` escape (#972).
+
+    sqlite3 encodes ``str`` as strict UTF-8, so a caller-chosen source holding
+    one makes the insert raise and the call's detection rows are lost. Applied
+    to the blocklist lookup too, so a source is found under the key it was
+    written with.
+    """
+    if value is None:
+        return None
+    return value.encode("utf-8", "backslashreplace").decode("utf-8")
 
 
 def record_detection(
@@ -701,16 +715,16 @@ def record_detection(
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             source_type,
-            source,
-            domain,
+            _storable(source),
+            _storable(domain),
             now,
             json.dumps(layer1_stats),
             json.dumps(qagent_assessment) if qagent_assessment else None,
             risk_level,
             1 if blocked else 0,
             profile,
-            backend,
-            tool,
+            _storable(backend),
+            _storable(tool),
             direction,
             provenance,
             call_ref,

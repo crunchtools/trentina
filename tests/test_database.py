@@ -121,6 +121,28 @@ def _block(source: str, profile: str | None) -> None:
     )
 
 
+class TestLoneSurrogateSource:
+    """#972: a caller-chosen source with a lone surrogate must not lose the row."""
+
+    def test_the_detection_is_written_and_found(self, db: sqlite3.Connection) -> None:
+        source = "search:q\ud800x"
+        database.record_detection(
+            source_type="search",
+            source=source,
+            domain="h\udc00.test",
+            layer1_stats={},
+            risk_level="high",
+            profile="alpha",
+            backend="b\ud800",
+            tool="t\ud800",
+            call_ref="ref1",
+        )
+        row = db.execute("SELECT source, domain, backend, tool FROM detections").fetchone()
+        assert row["source"] == "search:q\\ud800x"
+        assert row["domain"] == "h\\udc00.test"
+        assert database.is_blocked(source, "alpha")
+
+
 class TestKeyedOnProfile:
     """#263: one profile's refusal is not another's."""
 
