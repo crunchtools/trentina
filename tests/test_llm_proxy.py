@@ -575,6 +575,15 @@ class TestProxyAdmission:
         assert row["error_message"] is None
         assert (row["destination"], row["destination_kind"]) == ("claude-sonnet-4-5", "model")
 
+    def test_a_lone_surrogate_model_is_audited_escaped(
+        self, monkeypatch: pytest.MonkeyPatch, audit_db: Path
+    ) -> None:
+        """#968: the model is a destination too; the row is not lost to it."""
+        client = self._client(_FakeClient(), monkeypatch)
+        self._post(client, {**_PLAIN, "model": "claude-\ud83d"})
+        [row] = _rows(audit_db)
+        assert (row["destination"], row["destination_kind"]) == ("claude-\\ud83d", "model")
+
     def test_the_completion_record_nests_under_the_agent_trace(
         self, monkeypatch: pytest.MonkeyPatch, audit_db: Path
     ) -> None:

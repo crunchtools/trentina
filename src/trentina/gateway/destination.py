@@ -35,7 +35,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
@@ -85,7 +84,7 @@ def _fetch(url: str) -> str:
         host = urlsplit(url).hostname or ""
     except ValueError:
         host = ""
-    return f"{host[:_MAX_HOST_CHARS]}#{fingerprint(url)}"
+    return f"{recordable(host, _MAX_HOST_CHARS)}#{fingerprint(url)}"
 
 
 #: Recipients kept from a list argument; with each capped, the JSON is bounded.
@@ -95,9 +94,22 @@ NON_SCALAR = "<non-scalar>"
 
 _Scalar = str | int | float | bool
 
-#: A lone surrogate cannot be encoded as UTF-8, so the chained audit row
-#: would fail to hash or insert and the call would go unrecorded (#968).
-_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+
+def escaped(text: str) -> str:
+    """*text* as UTF-8 can store it, reversibly (#968).
+
+    A lone surrogate cannot be encoded, so the chained audit row would fail to
+    hash or insert and the call would go unrecorded. Each is written as its
+    ``\\udXXX`` escape and each backslash is doubled, as a list argument's
+    JSON already writes both: a surrogate and the six characters that spell
+    its escape record differently, and the original can be read back.
+    """
+    return text.replace("\\", "\\\\").encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def recordable(text: str, limit: int = MAX_DESTINATION_CHARS) -> str:
+    """``escaped(text)``, at most *limit* characters, from a bounded slice of it."""
+    return escaped(text[:limit])[:limit]
 
 
 def _param(value: Any) -> str | None:
@@ -117,7 +129,7 @@ def _param(value: Any) -> str | None:
     if value is None or value == "":
         return None
     if isinstance(value, _Scalar):
-        return _LONE_SURROGATE.sub("�", str(value)[:MAX_DESTINATION_CHARS])
+        return recordable(str(value))
     if isinstance(value, list | tuple) and all(isinstance(v, _Scalar) for v in value[:_MAX_ITEMS]):
         head = [str(v)[:MAX_DESTINATION_CHARS] for v in value[:_MAX_ITEMS]]
         return json.dumps(head)[:MAX_DESTINATION_CHARS]

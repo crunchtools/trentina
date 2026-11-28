@@ -61,7 +61,7 @@ from ..transports.base import (
     Wire,
 )
 from ..transports.perimeter import InTree
-from .destination import MAX_DESTINATION_CHARS
+from .destination import recordable
 from .errors import ProfileConfigError
 from .llm_policy import (
     API_BY_HOST,
@@ -507,7 +507,7 @@ class LlmRoute(Route[LlmAdmitted, InTree]):
         # Set before judging, so the field is judged with the rest of the body.
         shaped = with_session(api, shaped, _session_for_provider(telemetry.current_trace.get()))
         op.tool = shaped.endpoint
-        op.destination = shaped.model[:MAX_DESTINATION_CHARS] if shaped.model else None
+        op.destination = recordable(shaped.model) if shaped.model else None
         logger.info(
             "llm_proxy: profile=%s endpoint=%s path=%s",
             op.profile.name,
