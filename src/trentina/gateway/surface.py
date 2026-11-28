@@ -37,9 +37,8 @@ def wire_bytes(obj: Any) -> int:
     The unit every size in the audit and the surface report is counted in.
     ``default=str`` because a size estimate must never fail a call.
     """
-    return len(
-        json.dumps(obj, separators=(",", ":"), ensure_ascii=False, default=str).encode("utf-8")
-    )
+    wire = json.dumps(obj, separators=(",", ":"), ensure_ascii=False, default=str)
+    return len(wire.encode("utf-8", "surrogatepass"))
 
 
 def wire_digest(obj: Any) -> tuple[int, str]:
@@ -47,7 +46,8 @@ def wire_digest(obj: Any) -> tuple[int, str]:
     16 hex digits of their SHA-256. Two calls that delivered the same result
     carry the same one, which is what lets an audit read "this document
     again" without the audit holding the document."""
-    wire = json.dumps(obj, separators=(",", ":"), ensure_ascii=False, default=str).encode("utf-8")
+    text = json.dumps(obj, separators=(",", ":"), ensure_ascii=False, default=str)
+    wire = text.encode("utf-8", "surrogatepass")
     return len(wire), hashlib.sha256(wire).hexdigest()[:16]
 
 

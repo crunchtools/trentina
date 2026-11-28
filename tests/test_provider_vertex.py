@@ -121,6 +121,13 @@ async def test_success_request_shape(net: Net) -> None:
     assert body["generationConfig"]["responseSchema"] == {"type": "object"}
 
 
+async def test_lone_surrogate_posts_well_formed_utf8(net: Net) -> None:
+    """httpx encodes ``json=`` strictly; the driver scrubs it first (#966)."""
+    await _provider().generate("sys", "cut \ud83d emoji")
+    body = json.loads(net.api_requests[0].content.decode("utf-8"))
+    assert body["contents"][0]["parts"][0]["text"] == "cut \ufffd emoji"
+
+
 async def test_global_region_host(net: Net) -> None:
     await _provider("global").generate("s", "u")
     assert str(net.api_requests[0].url).startswith(

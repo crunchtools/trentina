@@ -125,7 +125,7 @@ def new_id(nbytes: int) -> str:
 
 def fingerprint(value: str) -> str:
     """The exportable stand-in for a caller-chosen id (#262)."""
-    return hashlib.sha256(value.encode()).hexdigest()[:16]
+    return hashlib.sha256(value.encode("utf-8", "surrogatepass")).hexdigest()[:16]
 
 
 def trace_from_headers(traceparent: str | None, session_id: str | None) -> TraceContext:

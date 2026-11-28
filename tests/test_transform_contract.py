@@ -103,3 +103,10 @@ def test_contract_defaults() -> None:
     assert m.kind is Kind.TEXT
     assert m.channels == frozenset({Channel.TOOL})
     assert m.api_version == 1
+
+
+def test_record_of_counts_a_lone_surrogate_without_raising() -> None:
+    from trentina.transforms.base import Applied, TransformRecord
+
+    record = TransformRecord.of("x", Cost.FREE, "a\ud83d", Applied("\ud83d"))
+    assert (record.bytes_in, record.bytes_out) == (4, 3)

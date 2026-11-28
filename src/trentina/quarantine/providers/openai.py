@@ -16,6 +16,7 @@ from .base import (
     enforce_no_tools,
     envelope,
     status_error,
+    well_formed,
 )
 
 OPENAI_API_BASE = "https://api.openai.com/v1"
@@ -118,6 +119,7 @@ class OpenAIProvider(Provider):
                 },
             }
 
+        request_body = well_formed(request_body)
         enforce_no_tools(request_body)
         try:
             return await self._ask(url, request_body)

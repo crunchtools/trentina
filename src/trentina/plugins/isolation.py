@@ -88,8 +88,8 @@ def _bound_output(result: object, payload: str, amplification: int) -> Transform
         return result
     if not isinstance(result, Applied) or not isinstance(result.content, str):
         return Failed("not_a_result")
-    cap = amplification * len(payload.encode("utf-8"))
-    if len(result.content) > cap or len(result.content.encode("utf-8")) > cap:
+    cap = amplification * len(payload.encode("utf-8", "surrogatepass"))
+    if len(result.content) > cap or len(result.content.encode("utf-8", "surrogatepass")) > cap:
         return Failed("amplified")
     return result
 

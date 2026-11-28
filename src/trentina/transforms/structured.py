@@ -544,7 +544,8 @@ def _parse_and_reduce(payload: str, *, truncate: bool) -> Declined | tuple[str, 
     # Serializable by construction: everything in `reduced` came out of
     # json.loads or is a marker string this module wrote.
     text = json.dumps(reduced, separators=(",", ":"), ensure_ascii=False)
-    if not reducer.changed and len(text.encode("utf-8")) >= len(payload.encode("utf-8")):
+    text_bytes = len(text.encode("utf-8", "surrogatepass"))
+    if not reducer.changed and text_bytes >= len(payload.encode("utf-8", "surrogatepass")):
         return Declined("nothing_repetitive")
     return text, reducer
 
@@ -558,7 +559,7 @@ class StructuredProcessor(Transform):
     kind = Kind.TEXT
 
     async def run(self, payload: str, ctx: TransformContext) -> TransformResult:
-        bytes_in = len(payload.encode("utf-8"))
+        bytes_in = len(payload.encode("utf-8", "surrogatepass"))
 
         if bytes_in > _MAX_PARSE_BYTES:
             # Like html: a required reducer cannot excuse itself on size, so
@@ -578,7 +579,7 @@ class StructuredProcessor(Transform):
             return outcome
         text, reducer = outcome
 
-        bytes_out = len(text.encode("utf-8"))
+        bytes_out = len(text.encode("utf-8", "surrogatepass"))
         if bytes_in > 0 and bytes_out >= bytes_in:
             # See petit.py: the ratio is measured, so report it rather than
             # collapse every near-miss and every no-hoper into one word.

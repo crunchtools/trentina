@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -100,6 +101,27 @@ def enforce_no_tools(request_body: dict[str, Any]) -> None:
     found = TOOL_KEYS.intersection(request_body)
     if found:
         raise QuarantineAgentError(f"SECURITY: {', '.join(sorted(found))} in provider request")
+
+
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def well_formed(value: Any) -> Any:
+    """*value* with every lone surrogate in its strings replaced by U+FFFD.
+
+    httpx serialises ``json=`` with ``ensure_ascii=False`` and then encodes it
+    strictly, so one lone surrogate in the content under judgment raises before
+    the request leaves (#966). Escaping it instead would only move the failure
+    to the provider's parser; the replacement keeps the judge judging, and it is
+    the text L2 judged too. Every driver calls it on the body it posts.
+    """
+    if isinstance(value, str):
+        return _LONE_SURROGATE.sub("\ufffd", value)
+    if isinstance(value, dict):
+        return {well_formed(k): well_formed(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [well_formed(v) for v in value]
+    return value
 
 
 def json_object(raw: bytes | str) -> dict[str, Any]:

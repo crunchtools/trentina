@@ -15,6 +15,7 @@ from .base import (
     enforce_no_tools,
     envelope,
     status_error,
+    well_formed,
 )
 
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
@@ -92,6 +93,7 @@ class GeminiProvider(Provider):
             system_prompt, user_content, response_schema, temperature, max_output_tokens
         )
 
+        request_body = well_formed(request_body)
         enforce_no_tools(request_body)
 
         try:

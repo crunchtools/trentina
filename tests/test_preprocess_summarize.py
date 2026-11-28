@@ -127,3 +127,15 @@ class TestSummarizeProcessor:
         assert outcome.provenance() is Provenance.MODEL_OUTPUT
         briefing = outcome.describe_for_l3()
         assert briefing is not None and "LLM-generated" in briefing
+
+
+class TestLoneSurrogate:
+    async def test_a_lone_surrogate_is_counted_not_raised(self) -> None:
+        payload = BIG_PAYLOAD + "\ud83d"
+        with (
+            _patch_worker(return_value={"summary": "short \ud83d"}),
+            patch(f"{_S}.llm_available") as cfg,
+        ):
+            cfg.return_value = True
+            result = await SummarizeProcessor().run(payload, TransformContext())
+        assert isinstance(result, Applied)

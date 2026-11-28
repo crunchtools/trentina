@@ -15,6 +15,7 @@ from .base import (
     enforce_no_tools,
     envelope,
     status_error,
+    well_formed,
 )
 
 DEFAULT_BASE_URL = "http://localhost:11434"
@@ -59,6 +60,7 @@ class OllamaProvider(Provider):
         if response_schema is not None:
             request_body["format"] = "json"
 
+        request_body = well_formed(request_body)
         enforce_no_tools(request_body)
 
         try:

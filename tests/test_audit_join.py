@@ -143,3 +143,10 @@ def test_the_digest_is_of_the_bytes_the_size_counts() -> None:
     assert size == wire_bytes(result)
     assert digest != wire_digest({"content": []})[1]
     assert len(digest) == 16
+
+
+def test_wire_size_and_digest_survive_a_lone_surrogate() -> None:
+    result = {"content": [{"type": "text", "text": "\ud83d"}]}
+    size, digest = wire_digest(result)
+    assert size == wire_bytes(result)
+    assert len(digest) == 16

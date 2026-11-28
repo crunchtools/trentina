@@ -310,3 +310,9 @@ class TestProtocol:
         await _run("<div><p>text</p></div>" * 20_000)
         ticker.cancel()
         assert ticks > 0
+
+
+class TestLoneSurrogate:
+    async def test_a_lone_surrogate_is_counted_not_raised(self) -> None:
+        result = await _run("<p>text \ud83d</p>")
+        assert not isinstance(result, Failed)

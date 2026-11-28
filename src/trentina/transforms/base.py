@@ -265,8 +265,9 @@ class TransformRecord:
         """Pair an outcome with the transform that produced it and the bytes
         around it. The one place bytes are measured, so every call site records
         them the same way."""
-        size = len(payload.encode("utf-8"))
-        out = len(result.content.encode("utf-8")) if isinstance(result, Applied) else size
+        size = len(payload.encode("utf-8", "surrogatepass"))
+        applied = isinstance(result, Applied)
+        out = len(result.content.encode("utf-8", "surrogatepass")) if applied else size
         return cls(name=name, cost=cost, result=result, bytes_in=size, bytes_out=out)
 
     def row(self) -> dict[str, Any]:

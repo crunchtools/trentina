@@ -50,7 +50,7 @@ from .prompts import (
     finding_types,
 )
 from .providers import get_fallback_providers, get_provider
-from .providers.base import json_object
+from .providers.base import json_object, well_formed
 from .schema import conform
 
 if TYPE_CHECKING:
@@ -943,6 +943,7 @@ async def _search_openrouter(query: str, num_results: int, api_key: str) -> dict
     body = _build_openrouter_search_body(
         query, system_prompt, get_config().search_model, num_results
     )
+    body = well_formed(body)
     _enforce_openrouter_search_quarantine(body)
 
     try:

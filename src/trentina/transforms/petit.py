@@ -176,7 +176,7 @@ class PetitProcessor(Transform):
         note (#411), and measured on a journal in a JSON string it took one
         case of six from 0.55 to 0.94 (``docs/benchmark.md``).
         """
-        bytes_in = len(payload.encode("utf-8"))
+        bytes_in = len(payload.encode("utf-8", "surrogatepass"))
         lines = payload.split("\n")
 
         if len(lines) < _MIN_LINES and bytes_in < _MIN_BYTES:
@@ -234,7 +234,7 @@ class PetitProcessor(Transform):
         summary.extend(f"{tag}  {g.count}x: {g.pattern}" for g in collapsed)
 
         reduced = "\n".join(out_lines + summary)
-        bytes_out = len(reduced.encode("utf-8"))
+        bytes_out = len(reduced.encode("utf-8", "surrogatepass"))
 
         if bytes_in > 0 and bytes_out >= bytes_in:
             # The work is already done and measured; report what it achieved.

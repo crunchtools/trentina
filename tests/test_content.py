@@ -78,3 +78,12 @@ async def test_the_origin_is_the_hash_and_never_allowlisted(env: Path) -> None:
         "ref": _hash("hello"),
         "allowlisted": False,
     }
+
+
+def test_content_hash_survives_a_lone_surrogate_and_keeps_existing_hashes() -> None:
+    from trentina.tools.content import _content_hash
+
+    assert _content_hash("bad \ud83d").startswith("sha256:")
+    assert _content_hash("café \U0001f600") == (
+        "sha256:" + hashlib.sha256("café \U0001f600".encode()).hexdigest()
+    )

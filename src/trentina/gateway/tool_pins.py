@@ -56,7 +56,7 @@ to put in front of a person; it is not batch work however many of them arrive.
 
 def backend_id(url: str) -> str:
     """A backend's identity. Hashed because a URL can carry a token."""
-    return hashlib.sha256(url.encode()).hexdigest()
+    return hashlib.sha256(url.encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def canonical(tool: dict[str, Any]) -> str:
@@ -66,7 +66,7 @@ def canonical(tool: dict[str, Any]) -> str:
 
 
 def digest(canonical_json: str) -> str:
-    return hashlib.sha256(canonical_json.encode()).hexdigest()
+    return hashlib.sha256(canonical_json.encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def _changed_fields(old: dict[str, Any] | None, new: dict[str, Any]) -> list[str]:
@@ -456,7 +456,7 @@ def pending_digest(rows: Iterable[Mapping[str, Any]]) -> str:
     """
     pairs = sorted((row["tool"], row["hash"]) for row in rows if not row["rejected"])
     body = json.dumps(pairs, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(body.encode()).hexdigest()
+    return hashlib.sha256(body.encode("utf-8", "surrogatepass")).hexdigest()
 
 
 #: How many disqualifying tools a refusal names before it just counts the rest.

@@ -210,3 +210,49 @@ async def test_an_expired_verdict_is_judged_again(monkeypatch: pytest.MonkeyPatc
     _later(monkeypatch, 3601)
     await lookup()
     assert judge.await_count == 2, "judged again past it"
+
+
+def test_a_lone_surrogate_is_keyed_and_well_formed_text_keeps_its_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A lone surrogate in a tool response must not raise before any layer runs,
+    and surrogatepass leaves every existing key unchanged."""
+    monkeypatch.setattr(
+        verdict_cache,
+        "get_config",
+        lambda: SimpleNamespace(
+            reasoning_effort=None, classifier_model_path="m", classifier_threshold=None
+        ),
+    )
+    profile = Profile(name="alpha", auth=AuthConfig(bearer_token_env="T"))
+    key = verdict_cache._cache_key(profile, "response", "café \U0001f600", _JUDGE)
+    assert len(key) == 64
+    assert verdict_cache._cache_key(profile, "response", "\ud83d", _JUDGE) != key
+    assert verdict_cache._cache_key(profile, "response", "\ud83d", _JUDGE) == (
+        verdict_cache._cache_key(profile, "response", "\ud83d", _JUDGE)
+    )
+
+
+async def test_response_edge_keys_a_lone_surrogate_in_l3_context_and_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from trentina.gateway import response_edge
+
+    monkeypatch.setattr(
+        verdict_cache,
+        "get_config",
+        lambda: SimpleNamespace(
+            reasoning_effort=None, classifier_model_path="m", classifier_threshold=None
+        ),
+    )
+    profile = Profile(name="alpha", auth=AuthConfig(bearer_token_env="T"))
+    prepared = await response_edge.prepare_response_scan(
+        profile=profile,
+        backend_name="b",
+        tool_name="t",
+        content_blocks=[{"type": "text", "text": "hello"}],
+        structured_content=None,
+        l3_context="brief \ud83d",
+        source="http://x/\ud83d",
+    )
+    assert prepared is not None

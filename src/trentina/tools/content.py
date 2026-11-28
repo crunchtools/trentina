@@ -16,7 +16,7 @@ from .preprocess import prepare
 
 def _content_hash(content: str) -> str:
     """Compute SHA-256 hash of content for blocklist keying."""
-    return f"sha256:{hashlib.sha256(content.encode('utf-8')).hexdigest()}"
+    return f"sha256:{hashlib.sha256(content.encode('utf-8', 'surrogatepass')).hexdigest()}"
 
 
 async def judge_content(
