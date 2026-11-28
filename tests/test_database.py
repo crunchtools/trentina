@@ -507,3 +507,54 @@ class TestTheOwnerKeyedCacheMigration:
         database.get_db(str(path))
 
         assert database.get_all_compressions() == {"alice": {"h": "short"}}
+
+
+LONE = "\ud83d"
+
+
+class TestLoneSurrogateLandsTheRow:
+    """#971, #972: sqlite3 binds a str as strict UTF-8, so a lone surrogate lost the row."""
+
+    def test_record_detection(self, db: sqlite3.Connection) -> None:
+        database.record_detection(
+            source_type="url",
+            source=f"https://x.test/{LONE}",
+            domain=f"x{LONE}.test",
+            layer1_stats={"note": LONE},
+            risk_level="high",
+            profile="alpha",
+            tool=f"fetch{LONE}",
+            verdicts={"flagged_by": "l3", "l2_label": LONE},
+        )
+        row = db.execute("SELECT source, domain, tool, l2_label FROM detections").fetchone()
+        assert row["source"] == "https://x.test/\\ud83d"
+        assert row["domain"] == "x\\ud83d.test"
+        assert row["tool"] == "fetch\\ud83d"
+        assert row["l2_label"] == "\\ud83d"
+
+    def test_a_blocked_surrogate_source_stays_blocked(self, db: sqlite3.Connection) -> None:
+        _block(f"https://x.test/{LONE}", "alpha")
+        assert database.is_blocked(f"https://x.test/{LONE}", "alpha")
+        assert database.is_blocked(f"https://x.test/{LONE}", None, gateway_wide=True)
+
+    def test_record_capture(self, db: sqlite3.Connection) -> None:
+        database.record_capture(
+            "honey", f"q{LONE}", f"payload {LONE} end", {"flagged_by": None}, call_ref="c1"
+        )
+        row = db.execute("SELECT source, content FROM honeypot_captures").fetchone()
+        assert row["source"] == "q\\ud83d"
+        assert row["content"] == "payload \\ud83d end"
+
+    def test_save_compression(self, db: sqlite3.Connection) -> None:
+        original = f"a long original {LONE} description"
+        database.save_compression("alice", "h", original, f"short {LONE}", "m")
+        row = db.execute(
+            "SELECT original_description, original_length, compressed_length FROM tool_compressions"
+        ).fetchone()
+        assert row["original_description"] == "a long original \\ud83d description"
+        # The lengths are of the text as given, not of its escaped form.
+        assert (row["original_length"], row["compressed_length"]) == (len(original), 7)
+        assert database.get_all_compressions() == {"alice": {"h": "short \\ud83d"}}
+
+    def test_clean_text_is_bound_unchanged(self) -> None:
+        assert database._bindable(("café ✓", 3, None, 1.5)) == ("café ✓", 3, None, 1.5)

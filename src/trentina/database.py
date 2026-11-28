@@ -619,6 +619,20 @@ def _maybe_sweep(db: sqlite3.Connection) -> None:
         _last_sweep = time.monotonic()
 
 
+def _bindable(params: tuple[Any, ...]) -> tuple[Any, ...]:
+    """*params* with every lone surrogate in a str escaped as ``\\udXXX`` (#971, #972).
+
+    sqlite3 encodes a bound str as strict UTF-8, so a lone surrogate raises
+    UnicodeEncodeError and the row is lost. ``backslashreplace`` keeps the
+    text readable and changes nothing that encodes cleanly; a lookup binds
+    through here too, so it matches the row a write stored.
+    """
+    return tuple(
+        p.encode("utf-8", "backslashreplace").decode("utf-8") if isinstance(p, str) else p
+        for p in params
+    )
+
+
 def is_blocked(source: str, profile: str | None, *, gateway_wide: bool = False) -> bool:
     """Whether *source* is on the blocklist as *profile* sees it (#263).
 
@@ -649,10 +663,13 @@ def is_blocked(source: str, profile: str | None, *, gateway_wide: bool = False) 
         "AND detected_at > ?{profile_clause} LIMIT 1"
     )
     if gateway_wide:
-        row = db.execute(query.format(profile_clause=""), (source, _block_cutoff())).fetchone()
+        row = db.execute(
+            query.format(profile_clause=""), _bindable((source, _block_cutoff()))
+        ).fetchone()
     elif profile:
         row = db.execute(
-            query.format(profile_clause=" AND profile = ?"), (source, _block_cutoff(), profile)
+            query.format(profile_clause=" AND profile = ?"),
+            _bindable((source, _block_cutoff(), profile)),
         ).fetchone()
     else:
         return False
@@ -699,22 +716,24 @@ def record_detection(
         # read in; test_database pins the two orders together.
         "flagged_by, l2_label, l2_score, l3_verdict, l3_risk) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (
-            source_type,
-            source,
-            domain,
-            now,
-            json.dumps(layer1_stats),
-            json.dumps(qagent_assessment) if qagent_assessment else None,
-            risk_level,
-            1 if blocked else 0,
-            profile,
-            backend,
-            tool,
-            direction,
-            provenance,
-            call_ref,
-            *((verdicts or {}).get(column) for column, _ in _VERDICT_COLUMNS),
+        _bindable(
+            (
+                source_type,
+                source,
+                domain,
+                now,
+                json.dumps(layer1_stats),
+                json.dumps(qagent_assessment) if qagent_assessment else None,
+                risk_level,
+                1 if blocked else 0,
+                profile,
+                backend,
+                tool,
+                direction,
+                provenance,
+                call_ref,
+                *((verdicts or {}).get(column) for column, _ in _VERDICT_COLUMNS),
+            )
         ),
     )
     db.commit()
@@ -750,13 +769,15 @@ def record_capture(
         "INSERT INTO honeypot_captures (captured_at, profile, call_ref, source, "
         "flagged_by, l2_label, l2_score, l3_verdict, l3_risk, content) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (
-            time.time(),
-            profile,
-            call_ref,
-            source,
-            *(verdicts.get(column) for column, _ in _VERDICT_COLUMNS),
-            content,
+        _bindable(
+            (
+                time.time(),
+                profile,
+                call_ref,
+                source,
+                *(verdicts.get(column) for column, _ in _VERDICT_COLUMNS),
+                content,
+            )
         ),
     )
     db.commit()
@@ -1286,15 +1307,17 @@ def save_compression(
         "(owner, description_hash, original_description, compressed_description, "
         "model, compressed_at, original_length, compressed_length) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (
-            owner,
-            description_hash,
-            original,
-            compressed,
-            model,
-            now,
-            len(original),
-            len(compressed),
+        _bindable(
+            (
+                owner,
+                description_hash,
+                original,
+                compressed,
+                model,
+                now,
+                len(original),
+                len(compressed),
+            )
         ),
     )
     db.commit()
