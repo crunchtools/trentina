@@ -84,7 +84,7 @@ def _fetch(url: str) -> str:
         host = urlsplit(url).hostname or ""
     except ValueError:
         host = ""
-    return f"{_recordable(host[:_MAX_HOST_CHARS], _MAX_HOST_CHARS)}#{fingerprint(url)}"
+    return f"{recordable(host, _MAX_HOST_CHARS)}#{fingerprint(url)}"
 
 
 #: Recipients kept from a list argument; with each capped, the JSON is bounded.
@@ -95,7 +95,7 @@ NON_SCALAR = "<non-scalar>"
 _Scalar = str | int | float | bool
 
 
-def _recordable(text: str, limit: int = MAX_DESTINATION_CHARS) -> str:
+def recordable(text: str, limit: int = MAX_DESTINATION_CHARS) -> str:
     """*text* as UTF-8 can store it, at most *limit* characters (#968).
 
     A lone surrogate cannot be encoded, so the chained audit row would fail to
@@ -103,7 +103,7 @@ def _recordable(text: str, limit: int = MAX_DESTINATION_CHARS) -> str:
     ``\\udXXX`` escape, as a list argument's JSON already writes it: distinct
     values stay distinct, and the code point the backend was sent is kept.
     """
-    return text.encode("utf-8", "backslashreplace").decode("utf-8")[:limit]
+    return text[:limit].encode("utf-8", "backslashreplace").decode("utf-8")[:limit]
 
 
 def _param(value: Any) -> str | None:
@@ -123,7 +123,7 @@ def _param(value: Any) -> str | None:
     if value is None or value == "":
         return None
     if isinstance(value, _Scalar):
-        return _recordable(str(value)[:MAX_DESTINATION_CHARS])
+        return recordable(str(value))
     if isinstance(value, list | tuple) and all(isinstance(v, _Scalar) for v in value[:_MAX_ITEMS]):
         head = [str(v)[:MAX_DESTINATION_CHARS] for v in value[:_MAX_ITEMS]]
         return json.dumps(head)[:MAX_DESTINATION_CHARS]
