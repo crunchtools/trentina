@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import json
 import re
 import sqlite3
 from collections.abc import Iterator
@@ -554,7 +555,104 @@ class TestLoneSurrogateLandsTheRow:
         assert row["original_description"] == "a long original \\ud83d description"
         # The lengths are of the text as given, not of its escaped form.
         assert (row["original_length"], row["compressed_length"]) == (len(original), 7)
-        assert database.get_all_compressions() == {"alice": {"h": "short \\ud83d"}}
+        # Read back as saved: the escape is how it is stored, not what is served.
+        assert database.get_all_compressions() == {"alice": {"h": f"short {LONE}"}}
 
     def test_clean_text_is_bound_unchanged(self) -> None:
         assert database._bindable(("café ✓", 3, None, 1.5)) == ("café ✓", 3, None, 1.5)
+
+
+ESCAPE = "\\ud83d"  # the six characters that spell LONE's escape
+
+
+class TestStoredTextIsReversible:
+    """a2008: a lone surrogate and the literal text of its escape stored alike."""
+
+    def test_a_surrogate_and_its_escape_store_differently(self, db: sqlite3.Connection) -> None:
+        _block(f"https://x.test/{LONE}", "alpha")
+        _block(f"https://x.test/{ESCAPE}", "alpha")
+        stored = [r[0] for r in db.execute("SELECT source FROM detections ORDER BY id")]
+        assert stored == ["https://x.test/\\ud83d", "https://x.test/\\\\ud83d"]
+
+    @pytest.mark.parametrize(
+        ("written", "other"), [(LONE, ESCAPE), (ESCAPE, LONE), ("a\\b", "a\\\\b")]
+    )
+    def test_is_blocked_finds_only_its_own_row(
+        self, db: sqlite3.Connection, written: str, other: str
+    ) -> None:
+        _block(f"https://x.test/{written}", "alpha")
+        assert database.is_blocked(f"https://x.test/{written}", "alpha")
+        assert database.is_blocked(f"https://x.test/{written}", None, gateway_wide=True)
+        assert not database.is_blocked(f"https://x.test/{other}", "alpha")
+        assert not database.is_blocked(f"https://x.test/{other}", None, gateway_wide=True)
+
+    def test_captures_and_compressions_store_differently(self, db: sqlite3.Connection) -> None:
+        database.record_capture("honey", LONE, LONE, {"flagged_by": None})
+        database.record_capture("honey", ESCAPE, ESCAPE, {"flagged_by": None})
+        rows = db.execute("SELECT source, content FROM honeypot_captures ORDER BY id").fetchall()
+        assert rows[0]["source"] != rows[1]["source"]
+        assert rows[0]["content"] != rows[1]["content"]
+
+        database.save_compression("alice", "lone", "o", LONE, "m")
+        database.save_compression("alice", "escape", "o", ESCAPE, "m")
+        assert database.get_all_compressions() == {"alice": {"lone": LONE, "escape": ESCAPE}}
+
+    def test_json_columns_stay_json(self, db: sqlite3.Connection) -> None:
+        _block_with = {"path": "C:\\x", "note": LONE}
+        database.record_detection(
+            source_type="url", source="s", domain=None, layer1_stats=_block_with, risk_level="high"
+        )
+        (stats,) = db.execute("SELECT layer1_stats FROM detections").fetchone()
+        assert json.loads(stats) == _block_with
+
+
+class TestRowsFromBeforeEscaping:
+    """a2008: a row written before bind_format.since holds its text as given."""
+
+    def _legacy(self, db: sqlite3.Connection, source: str, table_text: str = "") -> None:
+        """A row as the build before a2008 wrote it: raw text, before the cutover."""
+        before = (datetime.now(UTC) - timedelta(days=1)).isoformat()
+        db.execute("UPDATE bind_format SET since = ? WHERE name = 'escaped'", (before,))
+        db.execute(
+            "INSERT INTO detections (source_type, source, detected_at, layer1_stats, "
+            "risk_level, blocked, profile) VALUES ('url', ?, ?, '{}', 'high', 1, 'alpha')",
+            (source, (datetime.now(UTC) - timedelta(days=2)).isoformat()),
+        )
+        db.commit()
+
+    def test_an_older_row_with_a_backslash_still_blocks(self, db: sqlite3.Connection) -> None:
+        self._legacy(db, "https://x.test/a\\b")
+        assert database.is_blocked("https://x.test/a\\b", "alpha")
+        assert database.is_blocked("https://x.test/a\\b", None, gateway_wide=True)
+
+    def test_an_older_row_is_not_read_in_the_new_form(self, db: sqlite3.Connection) -> None:
+        # Stored as given, "a\\\\b" is what "a\\b" escapes to: matching an older
+        # row in the new form would block "a\\b" on a row written for "a\\\\b".
+        self._legacy(db, "https://x.test/a\\\\b")
+        assert not database.is_blocked("https://x.test/a\\b", "alpha")
+        # Likewise the text of an escape, stored as given, is not the surrogate's row.
+        self._legacy(db, f"https://x.test/{ESCAPE}")
+        assert not database.is_blocked(f"https://x.test/{LONE}", "alpha")
+
+    def test_a_newer_row_is_not_read_in_the_old_form(self, db: sqlite3.Connection) -> None:
+        self._legacy(db, "unused")
+        _block(f"https://x.test/{LONE}", "alpha")  # stored as "\\ud83d", after the cutover
+        assert not database.is_blocked(f"https://x.test/{ESCAPE}", "alpha")
+
+    def test_an_older_compression_is_served_as_stored(self, db: sqlite3.Connection) -> None:
+        self._legacy(db, "unused")
+        db.execute(
+            "INSERT INTO tool_compressions VALUES ('alice', 'h', 'o', 'C:\\\\x', 'm', ?, 1, 1)",
+            ((datetime.now(UTC) - timedelta(days=2)).isoformat(),),
+        )
+        db.commit()
+        assert database.get_all_compressions() == {"alice": {"h": "C:\\\\x"}}
+
+    def test_the_cutover_is_kept_across_opens(self, tmp_path: Path) -> None:
+        path = str(tmp_path / "t.db")
+        database._db = None
+        first = database.get_db(path).execute("SELECT since FROM bind_format").fetchall()
+        database._db = None
+        again = database.get_db(path).execute("SELECT since FROM bind_format").fetchall()
+        assert len(first) == 1
+        assert [tuple(r) for r in again] == [tuple(r) for r in first]
