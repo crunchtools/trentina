@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
@@ -94,6 +95,10 @@ NON_SCALAR = "<non-scalar>"
 
 _Scalar = str | int | float | bool
 
+#: A lone surrogate cannot be encoded as UTF-8, so the chained audit row
+#: would fail to hash or insert and the call would go unrecorded (#968).
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+
 
 def _param(value: Any) -> str | None:
     """The argument as recorded, built from a bounded slice of it.
@@ -112,7 +117,7 @@ def _param(value: Any) -> str | None:
     if value is None or value == "":
         return None
     if isinstance(value, _Scalar):
-        return str(value)[:MAX_DESTINATION_CHARS]
+        return _LONE_SURROGATE.sub("�", str(value)[:MAX_DESTINATION_CHARS])
     if isinstance(value, list | tuple) and all(isinstance(v, _Scalar) for v in value[:_MAX_ITEMS]):
         head = [str(v)[:MAX_DESTINATION_CHARS] for v in value[:_MAX_ITEMS]]
         return json.dumps(head)[:MAX_DESTINATION_CHARS]

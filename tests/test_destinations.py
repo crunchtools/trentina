@@ -90,6 +90,12 @@ class TestDestinationOf:
         assert dest.kind is DestinationKind.PARAM
         assert dest.value == "C" * MAX_DESTINATION_CHARS
 
+    def test_a_lone_surrogate_is_replaced_so_the_row_can_be_chained(self) -> None:
+        dest = destination_of(SLACK, "send_message", {"channel": "x\ud83dy"})
+        assert dest is not None
+        assert dest.value == "x�y"
+        dest.value.encode("utf-8")
+
     def test_a_list_of_recipients_is_recorded_as_json(self) -> None:
         backend = Backend(url="http://mail:1/mcp", destination_params={"send": "to"})
         dest = destination_of(backend, "send", {"to": ["a@x.io", "b@x.io"]})
