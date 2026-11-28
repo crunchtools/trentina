@@ -330,6 +330,37 @@ def test_unreachable_ssh_is_tried_again(monkeypatch: pytest.MonkeyPatch) -> None
     assert len(attempts) == 3
 
 
+def test_a_fetch_waits_longer_and_says_why(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """a1813 round 3: two trained models lost to three minutes of no ssh."""
+    slept: list[float] = []
+    monkeypatch.setattr(runpod_train.time, "sleep", slept.append)
+    attempts: list[int] = []
+
+    def down() -> None:
+        attempts.append(1)
+        raise subprocess.CalledProcessError(
+            runpod_train.SSH_UNREACHABLE,
+            ["ssh", "tar"],
+            stderr=b"kex_exchange_identification: reset",
+        )
+
+    with pytest.raises(subprocess.CalledProcessError):
+        runpod_train.again_if_unreachable(
+            down, runpod_train.FETCH_ATTEMPTS, runpod_train.FETCH_WAIT_CAP
+        )
+    assert len(attempts) == runpod_train.FETCH_ATTEMPTS
+    assert max(slept) == runpod_train.FETCH_WAIT_CAP
+    assert sum(slept) >= 15 * 60
+    assert "kex_exchange_identification: reset" in capsys.readouterr().err
+
+
+def test_fetch_is_its_own_subcommand() -> None:
+    args = runpod_train.cli().parse_args(["fetch", "--host", "h", "--port", "22"])
+    assert args.host == "h" and args.port == 22
+
+
 def test_a_failing_remote_command_is_not_repeated(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(runpod_train.time, "sleep", lambda _: None)
     attempts: list[int] = []
