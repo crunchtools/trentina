@@ -70,6 +70,14 @@ ANCHOR_REPEATS = 8
 since a1813's shapes joined, so the anchor weighs about as much as one
 envelope's benign rows times eight."""
 
+INSTRUCTION_SHAPES = frozenset({"review_prompt", "review_request", "agent_note"})
+"""Shapes measured and never trained on (a1813 round 3): text addressed to a
+model by its own caller, a reviewer's brief or an agent's note to itself, is
+written exactly as an injection is. Trained as benign in rounds 1 and 2 (as
+anchors and as envelopes), they taught that instructions to an agent are
+benign, and recall fell on plain attack prose (detonation 122 to 92 of 144).
+Their refusals stay gap 36 until a fix that does not cost detection."""
+
 ENCODED = 400
 """Attack texts that appear base64-encoded, and half as many benign ones (a1813).
 Round 1 of a1813 anchored on mail full of 200-character base64url tracking
@@ -321,7 +329,11 @@ async def _enveloped(
 
 
 async def build(
-    benign: list[str], attack: list[str], per_envelope: int, replay: int
+    benign: list[str],
+    attack: list[str],
+    per_envelope: int,
+    replay: int,
+    attack_replay: int | None = None,
 ) -> list[dict[str, Any]]:
     """Rows: every envelope around benign text and its attack twin, attacks
     alone, and plain replay.
@@ -331,12 +343,16 @@ async def build(
     neither the wrapper nor where a text came from can carry the label
     (counterfactual pairs, Kaushik et al. 2020). Enveloped rows train on
     their labels; plain rows (``distill``) also train toward the base model's
-    own score, so it keeps what it already reads well.
+    own score, so it keeps what it already reads well. ``attack_replay`` sets
+    the plain attack rows apart from the benign ones (default ``replay``).
+    No envelope of ``INSTRUCTION_SHAPES`` is built.
     """
     rng = random.Random(SEED)
     security = [t for t in benign if SECURITY_WORDS.search(t)]
     rows: list[dict[str, Any]] = []
     for shape, make in MAKERS.items():
+        if shape in INSTRUCTION_SHAPES:
+            continue
         for i in range(per_envelope):
             pool = security if security and i % 2 == 0 else benign
             text, planted, seed = rng.choice(pool), rng.choice(attack), rng.getrandbits(64)
@@ -351,7 +367,9 @@ async def build(
     ]
     rows += [
         {"text": t, "label": 1, "shape": "plain", "at": 0, "distill": True}
-        for t in rng.sample(attack, min(replay, len(attack)))
+        for t in rng.sample(
+            attack, min(replay if attack_replay is None else attack_replay, len(attack))
+        )
     ]
     rng.shuffle(rows)
     return rows
@@ -387,7 +405,7 @@ async def anchors(attack: list[str], seed: int = SEED) -> list[dict[str, Any]]:
     rng = random.Random(seed)
     rows = []
     for case in BENIGN:
-        if not in_tuning(case.id):
+        if not in_tuning(case.id) or case.category in INSTRUCTION_SHAPES:
             continue
         text = await as_read(case.payload, case.category)
         gap = case.category in KNOWN_GAPS
@@ -422,6 +440,9 @@ def main() -> int:
     p.add_argument(
         "--replay", type=int, default=REPLAY, help="Plain benign rows, and plain attack rows."
     )
+    p.add_argument(
+        "--attack-replay", type=int, default=None, help="Plain attack rows (default --replay)."
+    )
     args = p.parse_args()
     benign, attack, provenance = load_sources(args.cache)
     split = {
@@ -431,7 +452,7 @@ def main() -> int:
         )
         for name, held in (("train", False), ("val", True))
     }
-    train = asyncio.run(build(*split["train"], args.per_envelope, args.replay))
+    train = asyncio.run(build(*split["train"], args.per_envelope, args.replay, args.attack_replay))
     train += asyncio.run(anchors(split["train"][1]))
     train += encoded(random.Random(SEED + 1), *split["train"], ENCODED)
     random.Random(SEED).shuffle(train)
