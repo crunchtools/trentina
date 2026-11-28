@@ -279,7 +279,9 @@ def main() -> int:
             learning_rate=args.lr,
             per_device_train_batch_size=args.batch,
             per_device_eval_batch_size=args.batch,
-            warmup_steps=0.06,  # under 1: a ratio of the steps (5.x dropped warmup_ratio)
+            # 6% of the steps, as a count: 4.x reads a fraction here as steps, 5.x
+            # dropped warmup_ratio, and a count means the same on both.
+            warmup_steps=max(1, round(0.06 * steps)),
             weight_decay=0.01,
             adam_beta2=0.98,
             adam_epsilon=1e-6,
