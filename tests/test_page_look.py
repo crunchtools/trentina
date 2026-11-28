@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import html
 import re
 from collections.abc import Iterator
 from typing import Any
@@ -151,6 +152,21 @@ class TestFastmcpPages:
         fixed = body.index("position: fixed")
         assert fixed < overlay, "the overlay must come after fastmcp's own rule"
         assert ".help-link-container{position:static" in page.FASTMCP_STYLES
+
+    def test_the_served_policy_admits_the_submit_guard(self, proxy: TestClient) -> None:
+        """#974: fastmcp's default policy had no script-src, so the guard
+        consent_ui injects was refused by the browser and never ran. The
+        hash is taken from the page as served, not from the constant."""
+        body = proxy.get(_consent_url(proxy), headers=HTML).text
+        scripts = re.findall(r"<script>(.*?)</script>", body, flags=re.S)
+        assert len(scripts) == 1
+        meta = re.search(r'http-equiv="Content-Security-Policy" content="([^"]*)"', body)
+        assert meta is not None
+        policy = html.unescape(meta.group(1))
+        digest = base64.b64encode(hashlib.sha256(scripts[0].encode()).digest()).decode()
+        assert f"script-src 'sha256-{digest}'" in policy
+        assert "unsafe-inline" not in policy.split("script-src", 1)[1]
+        assert policy.startswith("default-src 'none'")
 
     def test_a_spent_consent_token(self, proxy: TestClient) -> None:
         location = _consent_url(proxy)

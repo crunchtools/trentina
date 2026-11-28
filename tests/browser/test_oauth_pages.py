@@ -100,3 +100,22 @@ def test_the_page_draws_the_trentina_sheet(browser: Any, oauth_proxy: str) -> No
         assert sheet == "rgb(244, 230, 199)"  # --sheet
     finally:
         context.close()
+
+
+def test_the_submit_guard_is_not_refused(browser: Any, oauth_proxy: str) -> None:
+    """#974: the policy must admit consent_ui's guard. Chrome reports a refused
+    inline script as a console error naming the Content Security Policy."""
+    context = browser.new_context(viewport={"width": 400, "height": 740})
+    tab = context.new_page()
+    refused: list[str] = []
+    tab.on(
+        "console",
+        lambda m: refused.append(m.text) if "Content Security Policy" in m.text else None,
+    )
+    try:
+        tab.goto(_authorize_url(oauth_proxy))
+        assert "/consent" in tab.url
+        tab.wait_for_load_state("load")
+        assert refused == []
+    finally:
+        context.close()

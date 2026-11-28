@@ -40,6 +40,8 @@ onto `page.render`'s sheet as it is. Wording, forms and status are untouched.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import logging
 import re
 from collections.abc import Callable
@@ -55,8 +57,7 @@ logger = logging.getLogger(__name__)
 #: posts approve-vs-deny correctly; disabling the controls only stops a SECOND
 #: post. Inert if scripting is off — the server-side page below is what covers
 #: that case, which is why this is the convenience and not the fix.
-_SUBMIT_GUARD = """
-<script>
+_GUARD_SCRIPT = """
 (function () {
   var form = document.getElementById('consentForm');
   if (!form) { return; }
@@ -67,8 +68,18 @@ _SUBMIT_GUARD = """
     }, 0);
   });
 })();
-</script>
 """
+
+_SUBMIT_GUARD = f"<script>{_GUARD_SCRIPT}</script>"
+
+#: The consent page's policy: fastmcp's default plus the guard above, allowed
+#: by its hash and nothing else. fastmcp's own default has no `script-src`, so
+#: `default-src 'none'` refused the guard and it never ran (#974).
+CONSENT_CSP = (
+    "default-src 'none'; style-src 'unsafe-inline'; img-src https: data:; "
+    "base-uri 'none'; script-src "
+    f"'sha256-{base64.b64encode(hashlib.sha256(_GUARD_SCRIPT.encode()).digest()).decode()}'"
+)
 
 #: What the SDK renders for a spent or bogus CSRF token. Matched as a
 #: substring so a surrounding markup change does not silently stop the

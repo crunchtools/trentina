@@ -1121,6 +1121,8 @@ def _build_proxy_provider(
     # DCR store, and their presence is what turns on the client_secret_post
     # advertisement in get_routes. Built before the provider so the class
     # attribute is populated by the time FastMCP asks for routes.
+    from .gateway.consent_ui import CONSENT_CSP
+
     provider = _GatewayGoogleProvider(
         client_id=client_id,
         client_secret=client_secret,
@@ -1140,6 +1142,8 @@ def _build_proxy_provider(
         # spec now orders CIMD ahead of DCR, leaving DCR the last-resort
         # fallback, so suppressing the flag advertises us as older than we are.
         enable_cimd=True,
+        # Admits consent_ui's submit guard by hash; fastmcp's default refused it.
+        consent_csp_policy=CONSENT_CSP,
     )
     # FastMCP's own store, made strict in place, so a plaintext record planted
     # on disk reads as a miss (#495).
