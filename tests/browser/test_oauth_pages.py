@@ -20,7 +20,7 @@ import pytest
 
 from trentina.gateway.mark import MARK_DATA_URI
 
-CALLBACK = "https://claude.ai/api/mcp/auth_callback"
+CALLBACK = "http://localhost:33418/callback"
 
 
 def _authorize_url(base: str) -> str:

@@ -32,7 +32,7 @@ from trentina.gateway.mark import MARK_DATA_URI
 from trentina.gateway.profile import AuthConfig, OAuthConfig, Profile
 
 BASE = "https://mcp.example.com"
-CALLBACK = "https://claude.ai/api/mcp/auth_callback"
+CALLBACK = "http://localhost:33418/callback"
 HTML = {"accept": "text/html"}
 
 
@@ -47,7 +47,7 @@ def assert_trentina(body: str) -> None:
 
 def _visible_words(body: str) -> list[str]:
     """What a reader sees: tags, styles and the mark taken out."""
-    body = re.sub(r"<(style|script)[^>]*>.*?</\1>", " ", body, flags=re.S)
+    body = re.sub(r"<(style|script)[^>]*>.*?</\1[^>]*>", " ", body, flags=re.S | re.I)
     return re.sub(r"<[^>]+>", " ", body).split()
 
 
@@ -159,7 +159,7 @@ class TestFastmcpPages:
         consent_ui injects was refused by the browser and never ran. The
         hash is taken from the page as served, not from the constant."""
         body = proxy.get(_consent_url(proxy), headers=HTML).text
-        scripts = re.findall(r"<script>(.*?)</script>", body, flags=re.S)
+        scripts = re.findall(r"<script[^>]*>(.*?)</script[^>]*>", body, flags=re.S | re.I)
         assert len(scripts) == 1
         meta = re.search(r'http-equiv="Content-Security-Policy" content="([^"]*)"', body)
         assert meta is not None
