@@ -7,6 +7,7 @@ took past GitHub's six-hour job limit.
 
     python scripts/runpod_train.py create   # POD_ID, POD_HOST, POD_PORT to $GITHUB_ENV
     python scripts/runpod_train.py run --host "$POD_HOST" --port "$POD_PORT" --epochs 2
+    python scripts/runpod_train.py fetch --host "$POD_HOST" --port "$POD_PORT"   # if run lost it
     python scripts/runpod_train.py terminate --pod "$POD_ID"   # in an always() step
 
 ``RUNPOD_API_KEY`` comes from the environment (the ``runpod`` GitHub
@@ -57,6 +58,13 @@ WATCHDOG_SECONDS = 7200
 SSH_ATTEMPTS = 5
 """Run 40260690102 trained, then lost the download to one connect timeout."""
 SSH_UNREACHABLE = 255
+FETCH_ATTEMPTS = 12
+"""Tries at bringing the trained model back, waiting ``POLL_SECONDS`` doubled
+each time up to ``FETCH_WAIT_CAP``: about twenty minutes in all. a1813
+round 3 trained on two pods and lost both models when ssh stopped answering
+for the three minutes ``SSH_ATTEMPTS`` allowed; a model already trained is
+worth waiting for, and the watchdog still removes the pod."""
+FETCH_WAIT_CAP = 120
 REMOTE = "/workspace/w"
 MODEL_DIR = "build/l2-model"
 HOST_ALIAS = "trentina-l2-pod"
@@ -168,6 +176,7 @@ def ssh_base(host: str, port: str) -> list[str]:
         "-o", f"HostKeyAlias={HOST_ALIAS}",
         "-o", f"UserKnownHostsFile={keys / 'pod_known_hosts'}",
         "-o", "ServerAliveInterval=30",
+        "-o", "ServerAliveCountMax=6",
         "-o", "ConnectTimeout=20",
         f"root@{host}",
     ]  # fmt: skip
@@ -282,26 +291,51 @@ def upload(ssh: list[str], paths: list[str]) -> bool:
     return packer.wait() == 0
 
 
-def again_if_unreachable(step: Callable[[], Any]) -> Any:
-    """Repeat ``step`` while ssh cannot connect (exit 255); for steps safe to repeat."""
-    for attempt in range(1, SSH_ATTEMPTS):
+def again_if_unreachable(
+    step: Callable[[], Any], attempts: int = SSH_ATTEMPTS, cap: int = POLL_SECONDS
+) -> Any:
+    """Repeat ``step`` while ssh cannot connect (exit 255); for steps safe to repeat.
+
+    Waits ``POLL_SECONDS`` between tries, doubling up to ``cap``, and prints
+    what ssh said, when the step kept it, so a failure names its cause.
+    """
+    wait = POLL_SECONDS
+    for attempt in range(1, attempts):
         try:
             return step()
         except subprocess.CalledProcessError as e:
             if e.returncode != SSH_UNREACHABLE:
                 raise
+            said = (e.stderr or b"").decode(errors="replace").strip().splitlines()[-1:]
             print(
-                f"ssh unreachable on {e.cmd[-1]!r}, attempt {attempt} of {SSH_ATTEMPTS}",
+                f"ssh unreachable on {e.cmd[-1]!r}, attempt {attempt} of {attempts}"
+                + (f": {said[0][:200]}" if said else ""),
                 file=sys.stderr,
             )
-            time.sleep(POLL_SECONDS)
+            time.sleep(wait)
+            wait = min(wait * 2, cap)
     return step()  # the last attempt: whatever it raises is the step's failure
 
 
 def fetch(ssh: list[str], archive: Path) -> None:
     """Write the pod's MODEL_DIR to ``archive`` as a tar, whole or not at all."""
     with archive.open("wb") as out:
-        subprocess.run([*ssh, f"tar cf - -C {REMOTE} {MODEL_DIR}"], stdout=out, check=True)
+        command = [*ssh, f"tar cf - -C {REMOTE} {MODEL_DIR}"]
+        subprocess.run(command, stdout=out, stderr=subprocess.PIPE, check=True)
+
+
+def bring_back(host: str, port: str) -> int:
+    """Fetch MODEL_DIR from the pod into the working directory, patiently.
+
+    ``run`` ends with it; the ``fetch`` subcommand runs it alone, so a model
+    trained on a pod that stopped answering can still be collected before
+    the pod is terminated.
+    """
+    ssh = ssh_base(host, port)
+    archive = runner_temp() / "l2-model.tar"
+    again_if_unreachable(lambda: fetch(ssh, archive), FETCH_ATTEMPTS, FETCH_WAIT_CAP)
+    unpack_model(archive, Path.cwd())
+    return 0
 
 
 def run(host: str, port: str, epochs: float, blends: tuple[float, ...] = ()) -> int:
@@ -314,10 +348,7 @@ def run(host: str, port: str, epochs: float, blends: tuple[float, ...] = ()) -> 
     if not again_if_unreachable(lambda: upload(ssh, ["scripts", "build/l2-train"])):
         return 1
     subprocess.run([*ssh, "bash -s"], input=remote_script(epochs, blends).encode(), check=True)
-    archive = runner_temp() / "l2-model.tar"
-    again_if_unreachable(lambda: fetch(ssh, archive))
-    unpack_model(archive, Path.cwd())
-    return 0
+    return bring_back(host, port)
 
 
 def terminate(pod: str) -> int:
@@ -367,6 +398,10 @@ def cli() -> argparse.ArgumentParser:
     train.add_argument("--epochs", type=epochs_above_zero, default=2.0)
     train.add_argument("--blends", type=blend_list, default=(), help="e.g. 0.6,0.8")
     train.set_defaults(handler=lambda a: run(a.host, str(a.port), a.epochs, a.blends))
+    again = commands.add_parser("fetch")
+    again.add_argument("--host", required=True)
+    again.add_argument("--port", type=int, required=True)
+    again.set_defaults(handler=lambda a: bring_back(a.host, str(a.port)))
     stop = commands.add_parser("terminate")
     stop.add_argument("--pod", default="")
     stop.set_defaults(handler=lambda a: terminate(a.pod))
