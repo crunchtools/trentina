@@ -1,6 +1,6 @@
 {
-  "url": "https://github.com/crunchtools/trentina/releases/download/A1813-PLACEHOLDER/l2-export.tar",
-  "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
-  "training_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "url": "https://github.com/crunchtools/trentina/releases/download/v6.33.0/l2-export.tar",
+  "sha256": "254db66f98ddc546c8645cbc31e619718d99db211ddaa2620dfc884aec13cf71",
+  "training_sha256": "39f2407ac0273ce595a4fbe4acd0065952dd42dc682a3d012e030aa941a2c480",
   "threshold": 0.5
 }

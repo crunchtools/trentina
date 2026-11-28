@@ -35,11 +35,10 @@ def test_the_export_record_matches_the_containerfile() -> None:
     assert record()["url"] == url
 
 
-# Fails while a1813's placeholders are in: a release with them cannot build the
-# image (no such asset, and no tarball has the zero hash), so the pull request
-# that adds them stays red until the round's export fills them.
+# A zero hash or a placeholder URL cannot build the image (no tarball has the
+# zero hash, and no such asset exists), so a pin that carries one stays red.
 def test_the_model_sha_is_not_the_placeholder() -> None:
     sha, url = containerfile_pin()
     assert sha != ZERO
-    assert "A1813-PLACEHOLDER" not in url
+    assert "PLACEHOLDER" not in url
     assert record()["training_sha256"] != ZERO
