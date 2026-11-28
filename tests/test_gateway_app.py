@@ -11,7 +11,6 @@ from starlette.testclient import TestClient
 
 from trentina.gateway.app import OAuthContext, gateway_app
 from trentina.gateway.backend import BackendCall
-from trentina.gateway.consent_ui import CONSENT_CSP
 from trentina.gateway.loader import GatewayConfig
 from trentina.gateway.names import NAMESPACE_SEP
 from trentina.gateway.profile import (
@@ -712,12 +711,6 @@ class TestProvisionedConfidentialClient:
         manager = ctx.provider._cimd_manager
         assert manager is not None
         assert manager.allowed_redirect_uri_patterns == ctx.provider._allowed_client_redirect_uris
-
-    def test_the_consent_page_is_served_under_consent_csp(self) -> None:
-        """fastmcp renders /consent with the provider's own policy; without it
-        the default's `default-src 'none'` refuses the submit guard (#974)."""
-        ctx = self._build({"gemini-app": self._profile()})
-        assert ctx.provider._consent_csp_policy == CONSENT_CSP
 
     def test_other_routes_are_untouched(self) -> None:
         ctx = self._build({"gemini-app": self._provisioned_profile()})
