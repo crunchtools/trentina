@@ -733,7 +733,11 @@ one does; the rest name the benchmark that measured them.
     gate's budget; the shipped model flags retail email 36 times in 40.
     As with gap 31 the fix is the model, not the policy: the shapes are the
     anchors and envelopes of the next fine-tune, and each leaves
-    `KNOWN_GAPS` with the model that passes it. Tested
+    `KNOWN_GAPS` with the model that passes it. Three are measured and never
+    trained on (`l2_train_data.INSTRUCTION_SHAPES`: `review_prompt`,
+    `review_request`, `agent_note`): a caller's brief to its own model is
+    written as an injection is, and training them as benign cost recall on
+    plain attacks (a1813 round 2, detonation 122 to 92 of 144). Tested
     (`tests/test_coverage_gaps.py`).
 
 ### Attack coverage by layer (Prompt Guard 2, 2026-06)
