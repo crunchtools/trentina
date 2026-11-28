@@ -189,11 +189,11 @@ def _fastmcp_consent_page(csp_policy: str | None) -> str:
     """fastmcp's own consent page; `None` is its default policy."""
     return create_consent_html(
         client_id="c",
-        redirect_uri="https://claude.ai/api/mcp/auth_callback",
+        redirect_uri="https://client.example/callback",
         scopes=["openid"],
         txn_id="t",
         csrf_token="x",
-        client_name="Claude",
+        client_name="Example Client",
         server_name="trentina",
         csp_policy=csp_policy,
     )
