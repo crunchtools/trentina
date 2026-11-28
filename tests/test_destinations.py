@@ -140,6 +140,17 @@ class TestDestinationOf:
 
 
 @pytest.mark.usefixtures("audit_db")
+def test_a_lone_surrogate_tool_name_is_recorded_and_verifies() -> None:
+    """#968: under long names the tool is caller-chosen too."""
+    from trentina.gateway import audit
+
+    audit._audit("kage", "slack", "x\ud83d", Outcome.DENIED_ALLOWLIST, 0)
+    stored = db.get_db().execute("SELECT tool FROM gateway_calls").fetchall()
+    assert [r[0] for r in stored] == ["x\\ud83d"]
+    assert audit_chain.verify(db.get_db(), ttl_seconds=86400)["ok"] is True
+
+
+@pytest.mark.usefixtures("audit_db")
 def test_a_lone_surrogate_destination_is_recorded_and_verifies() -> None:
     """#968: the row is written, chained, and reads back as recorded."""
     dest = destination_of(SLACK, "send_message", {"channel": "C0\ud83dX"})

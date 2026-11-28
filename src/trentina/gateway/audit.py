@@ -62,6 +62,9 @@ def _audit(
     content_digest: str | None = None,
 ) -> None:
     _call_audited.set(True)
+    # Under long names the tool is caller-chosen; a lone surrogate in it would
+    # make the row unwritable and the call unrecorded (#968).
+    tool = tool.encode("utf-8", "backslashreplace").decode("utf-8")
     # The real caller behind a federated request (#592, C2), read the same way
     # as the session: None for a non-federated call. ``caller_sub`` is
     # peer-chosen and is written to the audit and nowhere else — never logged.
