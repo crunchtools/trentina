@@ -115,6 +115,11 @@ five verdict columns a detection carries (`flagged_by`, `l2_label`,
 `l2_score`, `l3_verdict`, `l3_risk`) and `content`. `flagged_by` is NULL
 when no layer flagged the document, which is where a miss is found.
 
+Text in `honeypot_captures`, and in `detections` apart from its two JSON
+columns, is stored through `reversible.escaped` (a2008): each backslash
+doubled, then a lone surrogate as `\udXXX`, so `unescaped` gives back the
+original. Rows from before `bind_format.since` hold their text as given.
+
 ```sql
 -- Documents no layer flagged, after which the agent tripped a decoy.
 SELECT cap.id, cap.source, trip.tool, trip.error_message

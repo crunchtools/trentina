@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 import threading
 import time
@@ -21,6 +22,7 @@ from . import audit_chain, telemetry
 from .config import get_config, int_env
 from .logsafe import exc_kind
 from .outcomes import Outcome, group_of
+from .reversible import escaped, unescaped
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -443,7 +445,21 @@ def _migrate(db: sqlite3.Connection) -> None:
         "CREATE INDEX IF NOT EXISTS idx_detections_profile_source ON detections(profile, source)"
     )
     db.execute("CREATE INDEX IF NOT EXISTS idx_detections_detected_at ON detections(detected_at)")
+    # When this database began binding text through reversible.escaped
+    # (a2008): the first open by a build that does. Rows written before it
+    # hold their text as given. Older detections are neither rewritten nor
+    # given a column, since detections_digest reads them whole.
+    db.execute(
+        "CREATE TABLE IF NOT EXISTS bind_format (name TEXT PRIMARY KEY, since TEXT NOT NULL)"
+    )
+    db.execute(
+        "INSERT OR IGNORE INTO bind_format (name, since) VALUES ('escaped', ?)",
+        (datetime.now(UTC).isoformat(),),
+    )
     db.commit()
+
+
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 
 
 def _block_cutoff() -> str:
@@ -620,17 +636,29 @@ def _maybe_sweep(db: sqlite3.Connection) -> None:
 
 
 def _bindable(params: tuple[Any, ...]) -> tuple[Any, ...]:
-    """*params* with every lone surrogate in a str escaped as ``\\udXXX`` (#971, #972).
+    """*params* with every str passed through ``reversible.escaped`` (#971, #972, a2008).
 
     sqlite3 encodes a bound str as strict UTF-8, so a lone surrogate raises
-    UnicodeEncodeError and the row is lost. ``backslashreplace`` keeps the
-    text readable and changes nothing that encodes cleanly; a lookup binds
-    through here too, so it matches the row a write stored.
+    UnicodeEncodeError and the row is lost. Escaping the surrogate alone
+    stored it exactly as the six characters ``\\udXXX``, so backslashes are
+    doubled too and every stored text has one original. Text without a
+    backslash or a surrogate binds unchanged. A lookup binds through here
+    too, so it matches the row a write stored; rows from before ``bind_format``
+    are matched as ``is_blocked`` says.
     """
-    return tuple(
-        p.encode("utf-8", "backslashreplace").decode("utf-8") if isinstance(p, str) else p
-        for p in params
-    )
+    return tuple(escaped(p) if isinstance(p, str) else p for p in params)
+
+
+# is_blocked's source match, each row in the form it was written in (a2008).
+# bind_format.since is an ISO time, as detected_at is, so they compare as strings.
+_AS_GIVEN = "source = ?"
+_ESCAPED_ONLY = (
+    "source = ? AND detected_at >= (SELECT since FROM bind_format WHERE name = 'escaped')"
+)
+_EITHER_AS_WRITTEN = (
+    "(source = ? AND detected_at >= (SELECT since FROM bind_format WHERE name = 'escaped')) "
+    "OR (source = ? AND detected_at < (SELECT since FROM bind_format WHERE name = 'escaped'))"
+)
 
 
 def is_blocked(source: str, profile: str | None, *, gateway_wide: bool = False) -> bool:
@@ -655,25 +683,40 @@ def is_blocked(source: str, profile: str | None, *, gateway_wide: bool = False) 
         True or False and nothing else: no row, no timestamp. What a refusal
         can say is decided here, and it is one bit about the caller's own
         history.
+
+    Each row is matched in the form it was written in (a2008). A row from
+    before ``bind_format.since`` holds the source as given, and one since then
+    holds ``escaped(source)``; matching either form against every row would
+    let ``a\\b`` find the row of ``a\\\\b``. The older rows expire at the
+    blocklist TTL, after which only the escaped form can match anything.
+    None of them holds a lone surrogate (sqlite refused those before #972),
+    so such a source is looked up escaped only.
     """
     db = get_db()
     _maybe_sweep(db)
+    stored = escaped(source)
+    if stored == source:
+        match, args = _AS_GIVEN, [source]
+    elif _LONE_SURROGATE.search(source):
+        match, args = _ESCAPED_ONLY, [stored]
+    else:
+        match, args = _EITHER_AS_WRITTEN, [stored, source]
     query = (
-        "SELECT 1 FROM detections WHERE source = ? AND blocked = 1 "
+        "SELECT 1 FROM detections WHERE ({match}) AND blocked = 1 "
         "AND detected_at > ?{profile_clause} LIMIT 1"
     )
+    args.append(_block_cutoff())
     if gateway_wide:
-        row = db.execute(
-            query.format(profile_clause=""), _bindable((source, _block_cutoff()))
-        ).fetchone()
+        profile_clause = ""
     elif profile:
-        row = db.execute(
-            query.format(profile_clause=" AND profile = ?"),
-            _bindable((source, _block_cutoff(), profile)),
-        ).fetchone()
+        profile_clause = " AND profile = ?"
+        args.append(profile)
     else:
         return False
-    return row is not None
+    return (
+        db.execute(query.format(match=match, profile_clause=profile_clause), args).fetchone()
+        is not None
+    )
 
 
 def record_detection(
@@ -716,24 +759,25 @@ def record_detection(
         # read in; test_database pins the two orders together.
         "flagged_by, l2_label, l2_score, l3_verdict, l3_risk) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        _bindable(
-            (
-                source_type,
-                source,
-                domain,
-                now,
-                json.dumps(layer1_stats),
-                json.dumps(qagent_assessment) if qagent_assessment else None,
-                risk_level,
-                1 if blocked else 0,
-                profile,
-                backend,
-                tool,
-                direction,
-                provenance,
-                call_ref,
-                *((verdicts or {}).get(column) for column, _ in _VERDICT_COLUMNS),
-            )
+        (
+            *_bindable((source_type, source, domain, now)),
+            # JSON as json.dumps writes it, which is already reversible and
+            # ASCII: escaping it again would leave a column that is not JSON.
+            json.dumps(layer1_stats),
+            json.dumps(qagent_assessment) if qagent_assessment else None,
+            *_bindable(
+                (
+                    risk_level,
+                    1 if blocked else 0,
+                    profile,
+                    backend,
+                    tool,
+                    direction,
+                    provenance,
+                    call_ref,
+                    *((verdicts or {}).get(column) for column, _ in _VERDICT_COLUMNS),
+                )
+            ),
         ),
     )
     db.commit()
@@ -1281,14 +1325,23 @@ def get_all_compressions() -> dict[str, dict[str, str]]:
 
     Keyed by grant owner since 6.1.0: a compressed description is a rewrite one
     profile's key paid for, and it is served only back to that owner.
+
+    A row saved since ``bind_format.since`` is read back through
+    ``reversible.unescaped``, so the text served is the text saved (a2008);
+    an older row was stored as given.
     """
     db = get_db()
     rows = db.execute(
-        "SELECT owner, description_hash, compressed_description FROM tool_compressions"
+        "SELECT owner, description_hash, compressed_description, "
+        "compressed_at >= (SELECT since FROM bind_format WHERE name = 'escaped') AS escaped "
+        "FROM tool_compressions"
     ).fetchall()
     result: dict[str, dict[str, str]] = {}
     for row in rows:
-        result.setdefault(row["owner"], {})[row["description_hash"]] = row["compressed_description"]
+        text = row["compressed_description"]
+        result.setdefault(row["owner"], {})[row["description_hash"]] = (
+            unescaped(text) if row["escaped"] else text
+        )
     return result
 
 
