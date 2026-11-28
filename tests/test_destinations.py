@@ -100,6 +100,15 @@ class TestDestinationOf:
         assert other is not None
         assert other.value != dest.value
 
+    def test_a_surrogate_and_its_spelled_escape_record_differently(self) -> None:
+        """A caller cannot make one destination's row read as another's."""
+        real = destination_of(SLACK, "send_message", {"channel": "x\ud83dy"})
+        spelled = destination_of(SLACK, "send_message", {"channel": "x\\ud83dy"})
+        assert real is not None
+        assert spelled is not None
+        assert spelled.value == "x\\\\ud83dy"
+        assert real.value != spelled.value
+
     def test_escaping_a_lone_surrogate_keeps_the_cap(self) -> None:
         dest = destination_of(SLACK, "send_message", {"channel": "\ud83d" * 300})
         assert dest is not None

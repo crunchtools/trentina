@@ -32,6 +32,7 @@ from .context import (
     current_select,
     current_session,
 )
+from .destination import escaped
 
 if TYPE_CHECKING:
     from .destination import Destination
@@ -64,7 +65,7 @@ def _audit(
     _call_audited.set(True)
     # Under long names the tool is caller-chosen; a lone surrogate in it would
     # make the row unwritable and the call unrecorded (#968).
-    tool = tool.encode("utf-8", "backslashreplace").decode("utf-8")
+    tool = escaped(tool)
     # The real caller behind a federated request (#592, C2), read the same way
     # as the session: None for a non-federated call. ``caller_sub`` is
     # peer-chosen and is written to the audit and nowhere else — never logged.

@@ -95,15 +95,21 @@ NON_SCALAR = "<non-scalar>"
 _Scalar = str | int | float | bool
 
 
-def recordable(text: str, limit: int = MAX_DESTINATION_CHARS) -> str:
-    """*text* as UTF-8 can store it, at most *limit* characters (#968).
+def escaped(text: str) -> str:
+    """*text* as UTF-8 can store it, reversibly (#968).
 
     A lone surrogate cannot be encoded, so the chained audit row would fail to
     hash or insert and the call would go unrecorded. Each is written as its
-    ``\\udXXX`` escape, as a list argument's JSON already writes it: distinct
-    values stay distinct, and the code point the backend was sent is kept.
+    ``\\udXXX`` escape and each backslash is doubled, as a list argument's
+    JSON already writes both: a surrogate and the six characters that spell
+    its escape record differently, and the original can be read back.
     """
-    return text[:limit].encode("utf-8", "backslashreplace").decode("utf-8")[:limit]
+    return text.replace("\\", "\\\\").encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def recordable(text: str, limit: int = MAX_DESTINATION_CHARS) -> str:
+    """``escaped(text)``, at most *limit* characters, from a bounded slice of it."""
+    return escaped(text[:limit])[:limit]
 
 
 def _param(value: Any) -> str | None:
