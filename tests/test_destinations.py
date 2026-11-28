@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from pydantic import SecretStr, ValidationError
 
+from trentina import audit_chain
 from trentina import config as config_mod
 from trentina import database as db
 from trentina.gateway import compress
@@ -90,11 +91,24 @@ class TestDestinationOf:
         assert dest.kind is DestinationKind.PARAM
         assert dest.value == "C" * MAX_DESTINATION_CHARS
 
-    def test_a_lone_surrogate_is_replaced_so_the_row_can_be_chained(self) -> None:
+    def test_a_lone_surrogate_is_escaped_so_the_row_can_be_chained(self) -> None:
+        """#968: distinct surrogates stay distinct, as a list's JSON keeps them."""
         dest = destination_of(SLACK, "send_message", {"channel": "x\ud83dy"})
         assert dest is not None
-        assert dest.value == "x�y"
-        dest.value.encode("utf-8")
+        assert dest.value == "x\\ud83dy"
+        other = destination_of(SLACK, "send_message", {"channel": "x\ud83ey"})
+        assert other is not None
+        assert other.value != dest.value
+
+    def test_escaping_a_lone_surrogate_keeps_the_cap(self) -> None:
+        dest = destination_of(SLACK, "send_message", {"channel": "\ud83d" * 300})
+        assert dest is not None
+        assert len(dest.value) == MAX_DESTINATION_CHARS
+
+    def test_a_lone_surrogate_in_a_fetch_host_is_escaped(self) -> None:
+        dest = destination_of(WEB, "fetch_tool", {"url": "http://a\ud83d.example/"})
+        assert dest is not None
+        assert dest.value.startswith("a\\ud83d.example#")
 
     def test_a_list_of_recipients_is_recorded_as_json(self) -> None:
         backend = Backend(url="http://mail:1/mcp", destination_params={"send": "to"})
@@ -123,6 +137,17 @@ class TestDestinationOf:
         dest = destination_of(WEB, "fetch_tool", {"url": "http://[::1"})
         assert dest is not None
         assert dest.value == f"#{_sha16('http://[::1')}"
+
+
+@pytest.mark.usefixtures("audit_db")
+def test_a_lone_surrogate_destination_is_recorded_and_verifies() -> None:
+    """#968: the row is written, chained, and reads back as recorded."""
+    dest = destination_of(SLACK, "send_message", {"channel": "C0\ud83dX"})
+    assert dest is not None
+    _row("kage", "slack", "send_message", dest.value, dest.kind.value)
+    stored = db.get_db().execute("SELECT destination FROM gateway_calls").fetchall()
+    assert [r[0] for r in stored] == ["C0\\ud83dX"]
+    assert audit_chain.verify(db.get_db(), ttl_seconds=86400)["ok"] is True
 
 
 # ------------------------------------------------------------ profile config
