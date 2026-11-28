@@ -538,6 +538,9 @@ def _harden(route: Any, *, storage: Any) -> Any:
     Every route also gets the sweeper trigger, including the ones that are not
     limited — a flow that abandons after `/token` still leaves a transaction
     record behind, and the sweep is what removes it. See #156.
+
+    Every route also wears the Trentina look (`consent_ui.TrentinaLook`): the
+    HTML fastmcp renders on any of them gets the mark and the sheet's colours.
     """
     from starlette.routing import Route
 
@@ -551,13 +554,17 @@ def _harden(route: Any, *, storage: Any) -> Any:
     if not isinstance(route, Route):
         return route
 
+    from .gateway.consent_ui import ConsentUsability, TrentinaLook
+
     app: Any = route.app
     if route.path == "/consent":
-        from .gateway.consent_ui import ConsentUsability
-
         # Innermost, so it sees the handler's own response — a 429 from the
         # limiter outside it is not a consent page and has nothing to patch.
         app = ConsentUsability(app)
+    # Every route, not a list of the ones known to render HTML today: the
+    # look keys on the response's content type, so a page fastmcp adds to a
+    # route later is branded without anyone remembering to add it here.
+    app = TrentinaLook(app)
     if enabled() and route.path in ("/register", "/authorize", "/consent"):
         app = UnauthenticatedWriteGuard(
             app,
@@ -1114,6 +1121,8 @@ def _build_proxy_provider(
     # DCR store, and their presence is what turns on the client_secret_post
     # advertisement in get_routes. Built before the provider so the class
     # attribute is populated by the time FastMCP asks for routes.
+    from .gateway.consent_ui import CONSENT_CSP
+
     provider = _GatewayGoogleProvider(
         client_id=client_id,
         client_secret=client_secret,
@@ -1133,6 +1142,8 @@ def _build_proxy_provider(
         # spec now orders CIMD ahead of DCR, leaving DCR the last-resort
         # fallback, so suppressing the flag advertises us as older than we are.
         enable_cimd=True,
+        # Admits consent_ui's submit guard by hash; fastmcp's default refused it.
+        consent_csp_policy=CONSENT_CSP,
     )
     # FastMCP's own store, made strict in place, so a plaintext record planted
     # on disk reads as a miss (#495).

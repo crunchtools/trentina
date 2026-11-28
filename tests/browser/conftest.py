@@ -21,8 +21,10 @@ import socket
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import playwright.sync_api as playwright_api
 import pytest
@@ -82,7 +84,6 @@ def server() -> Iterator[str]:
     ``localhost`` rather than ``127.0.0.1``: it is a secure context, so the
     passkey ceremony runs, and it is the name WebAuthn accepts as an rpId.
     """
-    import uvicorn
     from fastmcp import FastMCP
     from starlette.applications import Starlette
 
@@ -91,23 +92,58 @@ def server() -> Iterator[str]:
     mcp = FastMCP("browser")
     approval_routes.register_approval_routes(mcp)
     port = _free_port()
-    config = uvicorn.Config(
-        Starlette(routes=mcp._additional_http_routes),
-        host="127.0.0.1",
-        port=port,
-        log_level="warning",
-    )
-    running = uvicorn.Server(config)
+    with _serving(Starlette(routes=mcp._additional_http_routes), port):
+        yield f"http://localhost:{port}"
+
+
+@contextmanager
+def _serving(app: Any, port: int) -> Iterator[None]:
+    """``app`` on a real uvicorn server at ``port`` for the life of the block."""
+    import uvicorn
+
+    running = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
     thread = threading.Thread(target=running.run, daemon=True)
     thread.start()
     deadline = time.monotonic() + 10
     while not running.started:
         if time.monotonic() > deadline:
-            pytest.fail("the approval server did not start")
+            pytest.fail("the test server did not start")
         time.sleep(0.05)
-    yield f"http://localhost:{port}"
-    running.should_exit = True
-    thread.join(timeout=10)
+    try:
+        yield
+    finally:
+        running.should_exit = True
+        thread.join(timeout=10)
+
+
+@pytest.fixture(scope="module")
+def oauth_proxy() -> Iterator[str]:
+    """fastmcp's OAuth proxy, wrapped as the gateway wraps it; yields its base URL."""
+    from starlette.applications import Starlette
+
+    from trentina import _build_oauth_context
+    from trentina.gateway.loader import GatewayConfig
+    from trentina.gateway.profile import AuthConfig, OAuthConfig, Profile
+
+    port = _free_port()
+    base = f"http://localhost:{port}"
+    profile = Profile(
+        name="gemini-web",
+        auth=AuthConfig(bearer_token_env="A"),
+        oauth=OAuthConfig(enabled=True, allowed_emails=["alice@example.com"]),
+    )
+    env = {
+        "TRENTINA_OAUTH_GOOGLE_CLIENT_ID": "cid",
+        "TRENTINA_OAUTH_GOOGLE_CLIENT_SECRET": "secret",
+        "TRENTINA_OAUTH_BASE_URL": base,
+    }
+    with patch.dict("os.environ", env, clear=False):
+        ctx = _build_oauth_context(GatewayConfig(profiles={"gemini-web": profile}))
+    assert ctx is not None
+    ctx.provider.set_mcp_path("/mcp-internal-deadbeef")
+    app = Starlette(routes=list(ctx.provider.get_routes("/mcp-internal-deadbeef")))
+    with _serving(app, port):
+        yield base
 
 
 @pytest.fixture
