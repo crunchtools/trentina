@@ -14,6 +14,7 @@ import base64
 import hashlib
 import html
 import re
+from html.parser import HTMLParser
 from typing import Any
 
 from fastmcp.server.auth.oauth_proxy.ui import create_consent_html
@@ -204,10 +205,34 @@ def _meta_policy(page: str) -> str:
     return html.unescape(found.group(1))
 
 
+class _Scripts(HTMLParser):
+    """Every inline script body on a page, as the browser would hash it."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.bodies: list[str] = []
+        self._inside = False
+
+    def handle_starttag(self, tag: str, attrs: Any) -> None:
+        if tag == "script":
+            self._inside = True
+            self.bodies.append("")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "script":
+            self._inside = False
+
+    def handle_data(self, data: str) -> None:
+        if self._inside:
+            self.bodies[-1] += data
+
+
 def _script_hashes(page: str) -> set[str]:
+    scripts = _Scripts()
+    scripts.feed(page)
     return {
         f"'sha256-{base64.b64encode(hashlib.sha256(body.encode()).digest()).decode()}'"
-        for body in re.findall(r"<script>(.*?)</script>", page, flags=re.DOTALL)
+        for body in scripts.bodies
     }
 
 
