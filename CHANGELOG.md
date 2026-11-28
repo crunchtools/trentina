@@ -10,6 +10,8 @@ under that name.
 
 ## [Unreleased]
 
+## [6.33.0] - 2026-11-28
+
 ### Security
 - **The consent page's double-submit guard now runs (a2000, #974).** fastmcp serves the consent page with a CSP meta tag whose `default-src 'none'` has no `script-src`, so the browser refused the inline guard `consent_ui` injects (#156), and Allow and Deny stayed live after the first click. The provider now passes `consent_csp_policy`: fastmcp's default plus `script-src` admitting that one script by its sha256 hash, and no `'unsafe-inline'`.
 - **A lone surrogate in a recorded destination or tool name no longer loses the call's audit row (a1994, #968).** `destination._param` stored a declared `destination_params` scalar verbatim, `fetch_tool`'s host and the LLM proxy's model kept one too, and so did the tool name under `short_names: false`, so the chained audit write raised and the call went unrecorded. Each lone surrogate is now recorded as its `\udXXX` escape and each backslash doubled, as a list argument's JSON already was, so distinct values stay distinct and a caller cannot spell one value's record with another; `audit_chain.canonical` stays strict.
