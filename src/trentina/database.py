@@ -659,6 +659,13 @@ def is_blocked(source: str, profile: str | None, *, gateway_wide: bool = False) 
     return row is not None
 
 
+def _storable(value: str | None) -> str | None:
+    """``value`` with any lone surrogate written as a ``\\udXXX`` escape."""
+    if value is None:
+        return None
+    return value.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
 def record_detection(
     source_type: str,
     source: str,
@@ -691,6 +698,12 @@ def record_detection(
     """
     db = get_db()
     now = datetime.now(UTC).isoformat()
+    # sqlite3 encodes str as strict UTF-8, so a caller-chosen source holding a
+    # lone surrogate would raise and lose the detection row (#972).
+    source = _storable(source)
+    domain = _storable(domain)
+    backend = _storable(backend)
+    tool = _storable(tool)
     cursor = db.execute(
         "INSERT INTO detections (source_type, source, domain, detected_at, "
         "layer1_stats, qagent_assessment, risk_level, blocked, "

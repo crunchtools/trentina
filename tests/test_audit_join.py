@@ -137,6 +137,13 @@ def test_a_detection_recorded_outside_a_call_has_no_reference() -> None:
     assert row["call_ref"] is None
 
 
+def test_a_detection_whose_source_holds_a_lone_surrogate_is_written() -> None:
+    record_detection("web", "search:\ud83d", "ho\ud83dst", {}, "high", call_ref="ref1")
+    row = get_db().execute("SELECT source, domain FROM detections").fetchone()
+    assert row["source"] == "search:\\ud83d"
+    assert row["domain"] == "ho\\ud83dst"
+
+
 def test_the_digest_is_of_the_bytes_the_size_counts() -> None:
     result = {"content": [{"type": "text", "text": "héllo"}]}
     size, digest = wire_digest(result)
