@@ -538,6 +538,9 @@ def _harden(route: Any, *, storage: Any) -> Any:
     Every route also gets the sweeper trigger, including the ones that are not
     limited — a flow that abandons after `/token` still leaves a transaction
     record behind, and the sweep is what removes it. See #156.
+
+    Every route also wears the Trentina look (`consent_ui.TrentinaLook`): the
+    HTML fastmcp renders on any of them gets the mark and the sheet's colours.
     """
     from starlette.routing import Route
 
@@ -551,13 +554,17 @@ def _harden(route: Any, *, storage: Any) -> Any:
     if not isinstance(route, Route):
         return route
 
+    from .gateway.consent_ui import ConsentUsability, TrentinaLook
+
     app: Any = route.app
     if route.path == "/consent":
-        from .gateway.consent_ui import ConsentUsability
-
         # Innermost, so it sees the handler's own response — a 429 from the
         # limiter outside it is not a consent page and has nothing to patch.
         app = ConsentUsability(app)
+    # Every route, not a list of the ones known to render HTML today: the
+    # look keys on the response's content type, so a page fastmcp adds to a
+    # route later is branded without anyone remembering to add it here.
+    app = TrentinaLook(app)
     if enabled() and route.path in ("/register", "/authorize", "/consent"):
         app = UnauthenticatedWriteGuard(
             app,

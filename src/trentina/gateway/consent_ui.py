@@ -1,4 +1,4 @@
-"""Two usability repairs to FastMCP's consent page, applied on the way out.
+"""Repairs and the Trentina look for FastMCP's OAuth pages, applied on the way out.
 
 Submitting the consent form twice produced a hard dead end:
 
@@ -28,14 +28,25 @@ nothing, and it leaves the defence untouched.
 Every patch here fails soft. If the markup a hook looks for is not found, the
 original bytes go out unchanged: a cosmetic repair must never be able to break
 a login.
+
+`brand` is the third patch, and it runs on every OAuth-proxy route rather than
+only /consent: fastmcp's consent page, its "Client Not Registered" page on
+/authorize and its IdP-callback error pages all render through one
+`create_page` with a remote FastMCP logo and no style hook. `brand` swaps the
+logo for the inline mark and appends `page.FASTMCP_STYLES`; a bare
+`<h1>Error</h1>` fragment, which fastmcp sends with no document at all, goes
+onto `page.render`'s sheet as it is. Wording, forms and status are untouched.
 """
 
 from __future__ import annotations
 
 import logging
+import re
+from collections.abc import Callable
 from typing import Any
 
 from ..logsafe import exc_kind, exc_where
+from . import page
 
 logger = logging.getLogger(__name__)
 
@@ -65,55 +76,57 @@ _SUBMIT_GUARD = """
 #: original page is served, which is the safe direction.
 _SPENT_CONSENT_MARKER = "Invalid or expired consent token"
 
-_ALREADY_APPROVED_PAGE = """<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Already approved</title>
-<style>
-  body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-         line-height: 1.5; margin: 0; padding: 3rem 1.5rem;
-         background: #f6f7f9; color: #1c1e21; }
-  main { max-width: 34rem; margin: 0 auto; background: #fff; padding: 2rem;
-         border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
-  h1 { font-size: 1.35rem; margin: 0 0 1rem; }
-  p { margin: 0 0 1rem; }
-  ul { margin: 0; padding-left: 1.25rem; }
-  li { margin-bottom: .4rem; }
-  .muted { color: #606770; font-size: .9rem; margin-top: 1.5rem; }
-</style>
-</head>
-<body>
-<main>
-  <h1>This request was already handled</h1>
-  <p>
-    The approval form was submitted more than once — usually a double-click or
-    a page refresh. Each consent form can only be submitted once, so this
-    second submission was not accepted.
-  </p>
-  <p>Nothing is wrong, and nothing was approved twice. What to do next:</p>
-  <ul>
-    <li>
-      If your application is already signed in, you are done — close this tab.
-    </li>
-    <li>
-      If it is not, start the sign-in again from the application. A fresh
-      request will bring you back here.
-    </li>
-  </ul>
-  <p class="muted">
-    Do not use the browser's back button to resubmit this form; it will land
-    on this page again.
-  </p>
-</main>
-</body>
-</html>
-"""
+_ALREADY_APPROVED_PAGE = page.render(
+    "Already approved",
+    """<h1>This request was already handled</h1>
+<p>
+  The approval form was submitted more than once — usually a double-click or
+  a page refresh. Each consent form can only be submitted once, so this
+  second submission was not accepted.
+</p>
+<p>Nothing is wrong, and nothing was approved twice. What to do next:</p>
+<ul>
+  <li>
+    If your application is already signed in, you are done — close this tab.
+  </li>
+  <li>
+    If it is not, start the sign-in again from the application. A fresh
+    request will bring you back here.
+  </li>
+</ul>
+<p class="note">
+  Do not use the browser's back button to resubmit this form; it will land
+  on this page again.
+</p>""",
+)
+
+#: fastmcp's logo, exactly as ``fastmcp.utilities.ui.create_logo`` writes it,
+#: whatever icon and alt text it was given.
+_FASTMCP_LOGO = re.compile(r'<img src="[^"]*" alt="[^"]*" class="logo" />')
+
+#: A response fastmcp sends as a fragment with no document around it.
+_BARE_ERROR = re.compile(r"\A\s*<h1>")
 
 
-def _patch_html(body: bytes, method: str, status: int) -> bytes | None:
+def brand(text: str) -> str | None:
+    """``text`` in the Trentina look, or None when it is not fastmcp's page.
+
+    Only presentation changes: the logo, the styles, and a document around a
+    bare fragment. Every word, form field and link fastmcp wrote stays.
+    """
+    if page.MARK_DATA_URI in text:
+        return None
+    if _BARE_ERROR.match(text) and "<html" not in text.lower():
+        return page.render("Error", text)
+    if "</head>" not in text:
+        return None
+    text = _FASTMCP_LOGO.sub(page.mark("logo"), text, count=1)
+    return text.replace("</head>", f"<style>{page.TOKENS}{page.FASTMCP_STYLES}</style></head>", 1)
+
+
+def _patch_html(body: bytes, method: str, status: int, content_type: str) -> bytes | None:
     """Return replacement bytes for one consent response, or None to pass through."""
+    del content_type
     try:
         text = body.decode("utf-8")
     except UnicodeDecodeError:
@@ -128,18 +141,36 @@ def _patch_html(body: bytes, method: str, status: int) -> bytes | None:
     return None
 
 
-class ConsentUsability:
-    """ASGI wrapper that rewrites the consent page's two rough edges.
+def _brand_html(body: bytes, method: str, status: int, content_type: str) -> bytes | None:
+    """`brand` for one response: HTML only, so a JSON error passes untouched."""
+    del method, status
+    if not content_type.startswith("text/html"):
+        return None
+    try:
+        text = body.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    branded = brand(text)
+    return None if branded is None else branded.encode()
+
+
+#: (body, method, status, content type) -> replacement bytes, or None.
+Patch = Callable[[bytes, str, int, str], "bytes | None"]
+
+
+class HtmlRewrite:
+    """ASGI wrapper that hands one buffered response to a `Patch`.
 
     Buffers the response. Safe here for the same reason the metadata patch
-    buffers: a consent page is a few kilobytes of HTML and nothing on this
-    route streams.
+    buffers: the OAuth pages are a few kilobytes of HTML and nothing on these
+    routes streams.
     """
 
-    __slots__ = ("_inner",)
+    __slots__ = ("_inner", "_patch")
 
-    def __init__(self, inner: Any) -> None:
+    def __init__(self, inner: Any, patch: Patch) -> None:
         self._inner = inner
+        self._patch = patch
 
     async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
         if scope.get("type") != "http":
@@ -171,12 +202,16 @@ class ConsentUsability:
         if start is None:
             return
 
+        content_type = ""
+        for name, value in start.get("headers", []):
+            if name.lower() == b"content-type":
+                content_type = value.decode("latin-1").lower()
         try:
-            replacement = _patch_html(body, method, int(start.get("status", 0)))
+            replacement = self._patch(body, method, int(start.get("status", 0)), content_type)
         except Exception as exc:
             # The page carries the registering client's own name (#262).
             logger.warning(
-                "consent: could not patch page — serving the original: %s at %s",
+                "oauth page: could not patch it — serving the original: %s at %s",
                 exc_kind(exc),
                 exc_where(exc),
             )
@@ -201,3 +236,21 @@ class ConsentUsability:
         """Emit the response exactly as the handler produced it."""
         await send(start)
         await send({"type": "http.response.body", "body": body})
+
+
+class ConsentUsability(HtmlRewrite):
+    """The consent page's two rough edges: the submit guard and a spent token."""
+
+    __slots__ = ()
+
+    def __init__(self, inner: Any) -> None:
+        super().__init__(inner, _patch_html)
+
+
+class TrentinaLook(HtmlRewrite):
+    """Every OAuth-proxy route's HTML in the Trentina look (see `brand`)."""
+
+    __slots__ = ()
+
+    def __init__(self, inner: Any) -> None:
+        super().__init__(inner, _brand_html)
