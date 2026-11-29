@@ -10,6 +10,9 @@ under that name.
 
 ## [Unreleased]
 
+### Changed
+- **The L2 model image has a CI route (a1793, #954).** `quay.io/crunchtools/trentina-l2-model` is built and signed by sdlc's image and promote jobs as an extra image, from `scripts/l2-model/Containerfile`, which fetches the round's export tarball (a release asset) by checksum; the first export it pins is the model already shipped (`02c8a8ff`), tarred from that image, so its signature becomes the pipeline's rather than a hand-made one (a1892); every release rebuilds it, and the entry needs the sdlc release that allows `trentina-l2-model` (crunchtools/sdlc#271). `docs/by-hand.md` has the route.
+
 ## [6.33.0] - 2026-11-28
 
 ### Security
