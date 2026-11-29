@@ -11,6 +11,7 @@ under that name.
 ## [Unreleased]
 
 ### Changed
+- **The L2 pod trains on transformers 4.57.6 again, with the shipped recipe's warmup (a2015).** The shipped model (`02c8a8ff`) trained and exported on 4.57.6, as its training.json and config.json record; Dependabot moved `scripts/l2-pod-requirements.txt` to 5.x the day after (07444084, then 5.23.0) with no training round behind it, so every a1813 round trained on a version the model it was measured against never saw. The pin and `warmup_ratio=0.06` are back to what trained it; 5.x had no `warmup_ratio`, and the `warmup_steps=0.06` that stood in for it is zero warmup on 4.x.
 - **The L2 model image has a CI route (a1793, #954).** `quay.io/crunchtools/trentina-l2-model` is built and signed by sdlc's image and promote jobs as an extra image, from `scripts/l2-model/Containerfile`, which fetches the round's export tarball (a release asset) by checksum; the first export it pins is the model already shipped (`02c8a8ff`), tarred from that image, so its signature becomes the pipeline's rather than a hand-made one (a1892); every release rebuilds it, and the entry needs the sdlc release that allows `trentina-l2-model` (crunchtools/sdlc#271). `docs/by-hand.md` has the route.
 
 ## [6.33.0] - 2026-11-28
