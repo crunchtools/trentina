@@ -18,6 +18,24 @@
       "prBodyNotes": [
         "**Training pins (#981).** Merge only as part of an L2 training round, with the round's results on this PR; a new version measured against the old baseline is not a comparison."
       ]
+    },
+    {
+      "description": [
+        "transformers in the L2 training-time environments stays below 4.58, where",
+        "optimum-onnx caps the exporter: scripts/l2-constraints.txt records the version",
+        "the pod and the exporter share and why, and 5.x reached the pod as a bump with",
+        "no training round behind it (a1813, a2015). Moving it is a training round."
+      ],
+      "matchFileNames": [
+        "scripts/l2-pod-requirements.txt",
+        "scripts/l2-constraints.txt",
+        "scripts/l2-export-requirements.in",
+        "scripts/l2-export-requirements.txt"
+      ],
+      "matchPackageNames": [
+        "transformers"
+      ],
+      "allowedVersions": "<4.58"
     }
   ]
 }
