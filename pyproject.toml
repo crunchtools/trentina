@@ -442,7 +442,9 @@ argv = [
 # lock (#871): a lock that will not install -- a bad hash, a wheel missing for
 # 3.14, a dependency --no-deps left out -- fails the pull request, a Renovate
 # bump included, rather than the next training round. Importing what the
-# exporter imports shows nothing it needs was left out of the lock.
+# exporter imports shows nothing it needs was left out of the lock, and
+# `pip check` that what --no-deps installed meets every requirement, among them
+# optimum-onnx's cap on transformers that scripts/l2-constraints.txt records.
 [tool.sdlc.ci.l2-builder]
 kind = "image-build"
 containerfile = "scripts/l2-builder/Containerfile"
@@ -452,8 +454,8 @@ tag = "localhost/trentina-l2-builder:sdlc"
 kind = "command"
 image = "localhost/trentina-l2-builder:sdlc"
 argv = [
-  "python", "-c",
-  "import torch, transformers, sentencepiece, safetensors, huggingface_hub, optimum.exporters.onnx",
+  "sh", "-c",
+  "python -c 'import torch, transformers, sentencepiece, safetensors, huggingface_hub, optimum.exporters.onnx' && python -m pip check",
 ]
 
 
