@@ -10,6 +10,9 @@ under that name.
 
 ## [Unreleased]
 
+### Changed
+- **The shipped L2 model is the pipeline's image (a2019, #960).** `Containerfile`, `scripts/l2-builder/Containerfile` and `.oss-scanner/Containerfile` pin `trentina-l2-model@sha256:66caec2d`, the build 6.34.0's ci.yml made and signed from `scripts/l2-model/Containerfile`, in place of the hand-signed `02c8a8ff`. Its eight `/model/` files are byte-identical; only the signature's origin changes.
+
 ## [6.34.0] - 2026-11-29
 
 ### Security

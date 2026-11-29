@@ -10,7 +10,7 @@
 # The shipped fine-tune as gated (export, manifest, NOTICE, training.json): the
 # same digest the root Containerfile pins; tests/test_l2_envelopes.py holds the
 # two pins together.
-FROM quay.io/crunchtools/trentina-l2-model@sha256:02c8a8ff165f1c133535f00523de68169c1c12c58632d415e2cd0e4c579ee4c6 AS l2-model
+FROM quay.io/crunchtools/trentina-l2-model@sha256:66caec2d226d75b4035dc1e6a1bb6cc84c388b823fec403c89aa1809c8a86026 AS l2-model
 
 # Builder variant: DNF and a shell, for the native libraries PyTorch needs.
 # Pinned to Python 3.14 and by digest, as every stage of the root Containerfile.

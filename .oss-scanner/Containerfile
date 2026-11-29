@@ -18,7 +18,7 @@ WORKDIR /src
 RUN uv sync --locked --all-extras --all-groups
 
 # The shipped L2 model, so tests that load it run instead of skipping.
-COPY --from=quay.io/crunchtools/trentina-l2-model@sha256:02c8a8ff165f1c133535f00523de68169c1c12c58632d415e2cd0e4c579ee4c6 \
+COPY --from=quay.io/crunchtools/trentina-l2-model@sha256:66caec2d226d75b4035dc1e6a1bb6cc84c388b823fec403c89aa1809c8a86026 \
     /model/ /models/prompt-injection-guard-small-ct/
 
 # A smoke run proves the image works; a failure warns rather than aborts.

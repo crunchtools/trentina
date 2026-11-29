@@ -42,11 +42,13 @@
 
 # The shipped L2 model: Horizon fine-tuned on benign tool replies (#17),
 # trained and gated by the l2-train workflow (GHA run 40311268794, commit
-# b7fd870) and published as a scratch image holding the ONNX export, its
-# manifest, NOTICE and training.json. Pinned by digest: a new model is a new
+# b7fd870), a scratch image holding the ONNX export, its manifest, NOTICE and
+# training.json. This digest is the pipeline's build of it (6.34.0, from
+# scripts/l2-model/Containerfile), byte-identical in /model/ to the hand-signed
+# 02c8a8ff it replaces. Pinned by digest: a new model is a new
 # training round (docs/by-hand.md) and a change to this line, and to the same
 # line in scripts/l2-builder/Containerfile.
-FROM quay.io/crunchtools/trentina-l2-model@sha256:02c8a8ff165f1c133535f00523de68169c1c12c58632d415e2cd0e4c579ee4c6 AS l2-model
+FROM quay.io/crunchtools/trentina-l2-model@sha256:66caec2d226d75b4035dc1e6a1bb6cc84c388b823fec403c89aa1809c8a86026 AS l2-model
 
 # ============================================================
 # Stage 1: the locked dependency set (builder variant -- has a shell)
