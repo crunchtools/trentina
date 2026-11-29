@@ -12,6 +12,8 @@ under that name.
 
 ### Changed
 - **The shipped L2 model is the pipeline's image (a2019, #960).** `Containerfile`, `scripts/l2-builder/Containerfile` and `.oss-scanner/Containerfile` pin `trentina-l2-model@sha256:66caec2d`, the build 6.34.0's ci.yml made and signed from `scripts/l2-model/Containerfile`, in place of the hand-signed `02c8a8ff`. Its eight `/model/` files are byte-identical; only the signature's origin changes.
+- **The L2 pod trains on transformers 4.57.6 again, with the shipped recipe's warmup (a2015).** The shipped model (`02c8a8ff`) trained and exported on 4.57.6, as its training.json and config.json record; Dependabot moved `scripts/l2-pod-requirements.txt` to 5.x the day after (07444084, then 5.23.0) with no training round behind it, so every a1813 round trained on a version the model it was measured against never saw. The pin and `warmup_ratio=0.06` are back to what trained it; 5.x had no `warmup_ratio`, and the `warmup_steps=0.06` that stood in for it is zero warmup on 4.x.
+- **The L2 pod and exporter share one transformers record (a2015).** `scripts/l2-constraints.txt` names the transformers both L2 training-time environments run (4.57.6), the optimum-onnx that caps the exporter there (0.1.0, `transformers<4.58.0`), and the shipped model's training.json by its sha256, with why. The pod installs through it with `-c`; the exporter's hash-locked input names the same pin.
 
 ## [6.34.0] - 2026-11-29
 
@@ -19,8 +21,6 @@ under that name.
 - **A fastmcp upgrade can no longer drift the consent page's CSP silently (a2005, #979).** `CONSENT_CSP` is a hand copy of fastmcp's default consent policy plus the guard's hash. `tests/test_consent_ui.py` now renders fastmcp's own consent page with no policy, reads the default from its meta tag, and fails unless `CONSENT_CSP` is exactly that plus a `script-src` naming the sha256 of the guard as served, with no `'unsafe-inline'`.
 
 ### Changed
-- **The L2 pod trains on transformers 4.57.6 again, with the shipped recipe's warmup (a2015).** The shipped model (`02c8a8ff`) trained and exported on 4.57.6, as its training.json and config.json record; Dependabot moved `scripts/l2-pod-requirements.txt` to 5.x the day after (07444084, then 5.23.0) with no training round behind it, so every a1813 round trained on a version the model it was measured against never saw. The pin and `warmup_ratio=0.06` are back to what trained it; 5.x had no `warmup_ratio`, and the `warmup_steps=0.06` that stood in for it is zero warmup on 4.x.
-- **The L2 pod and exporter share one transformers record (a2015).** `scripts/l2-constraints.txt` names the transformers both L2 training-time environments run (4.57.6), the optimum-onnx that caps the exporter there (0.1.0, `transformers<4.58.0`), and the shipped model's training.json by its sha256, with why. The pod installs through it with `-c`; the exporter's hash-locked input names the same pin.
 - **The L2 model image has a CI route (a1793, #954).** `quay.io/crunchtools/trentina-l2-model` is built and signed by sdlc's image and promote jobs as an extra image, from `scripts/l2-model/Containerfile`, which fetches the round's export tarball (a release asset) by checksum; the first export it pins is the model already shipped (`02c8a8ff`), tarred from that image, so its signature becomes the pipeline's rather than a hand-made one (a1892); every release rebuilds it, and the entry needs the sdlc release that allows `trentina-l2-model` (crunchtools/sdlc#271). `docs/by-hand.md` has the route.
 
 ## [6.33.0] - 2026-11-28
