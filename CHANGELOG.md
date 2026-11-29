@@ -13,6 +13,9 @@ under that name.
 ### Changed
 - **The shipped L2 model is the pipeline's image (a2019, #960).** `Containerfile`, `scripts/l2-builder/Containerfile` and `.oss-scanner/Containerfile` pin `trentina-l2-model@sha256:66caec2d`, the build 6.34.0's ci.yml made and signed from `scripts/l2-model/Containerfile`, in place of the hand-signed `02c8a8ff`. Its eight `/model/` files are byte-identical; only the signature's origin changes.
 
+### Fixed
+- **L2 training data keeps an attack its envelope repeats (a2025).** `attack_at` refused a row whose attack text appeared twice, as it does under a title built from the text or in an infra record's `output_now` and `last_output`, so the trainer dropped it: 105 of 1,080 enveloped attack rows on short attacks, most of them lone attacks, and none at `b7fd8700`. A model trained on main's data fell from 43/44 to 36/44 on plain attacks. It now takes the longest stretch at its first appearance and falls back to a shorter one when an envelope cuts it.
+
 ## [6.34.0] - 2026-11-29
 
 ### Security
