@@ -3,9 +3,11 @@
 # hashes into l2-export-requirements.txt; regenerate with the command in its
 # header.
 #
-# transformers stays on 4.57.x, not the pod's 5.x: optimum-onnx caps it there,
-# and 4.57.6 is what exported the shipped model (its config.json). Resolving
-# with 5.x only succeeds by falling back to optimum 1.17, which predates it.
+# transformers is the version in l2-constraints.txt, which the pod trains with
+# too: optimum-onnx caps it at 4.57.x, and 4.57.6 is what trained and exported
+# the shipped model. tests/test_l2_constraints.py holds this pin and the lock to
+# that file. Resolving with 5.x only succeeds by falling back to optimum 1.17,
+# which predates it.
 torch
 optimum[onnxruntime]
 transformers==4.57.6
