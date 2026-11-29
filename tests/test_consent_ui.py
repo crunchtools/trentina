@@ -10,9 +10,16 @@ never be able to break a login.
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import html
+import re
+from html.parser import HTMLParser
 from typing import Any
 
-from trentina.gateway.consent_ui import ConsentUsability
+from fastmcp.server.auth.oauth_proxy.ui import create_consent_html
+
+from trentina.gateway.consent_ui import CONSENT_CSP, ConsentUsability
 
 _CONSENT_PAGE = (
     "<html><body><form id='consentForm' method='POST' action=''>"
@@ -176,3 +183,85 @@ class TestFailSoft:
         await ConsentUsability(inner)({"type": "lifespan"}, None, None)
 
         assert seen == ["lifespan"]
+
+
+def _fastmcp_consent_page(csp_policy: str | None) -> str:
+    """fastmcp's own consent page; `None` is its default policy."""
+    return create_consent_html(
+        client_id="c",
+        redirect_uri="https://client.example/callback",
+        scopes=["openid"],
+        txn_id="t",
+        csrf_token="x",
+        client_name="Example Client",
+        server_name="trentina",
+        csp_policy=csp_policy,
+    )
+
+
+def _meta_policy(page: str) -> str:
+    found = re.search(r'<meta http-equiv="Content-Security-Policy" content="([^"]*)"', page)
+    assert found, "fastmcp no longer renders its policy as a meta tag"
+    return html.unescape(found.group(1))
+
+
+class _Scripts(HTMLParser):
+    """Every inline script body on a page, as the browser would hash it."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.bodies: list[str] = []
+        self._inside = False
+
+    def handle_starttag(self, tag: str, attrs: Any) -> None:
+        if tag == "script":
+            self._inside = True
+            self.bodies.append("")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == "script":
+            self._inside = False
+
+    def handle_data(self, data: str) -> None:
+        if self._inside:
+            self.bodies[-1] += data
+
+
+def _script_hashes(page: str) -> set[str]:
+    scripts = _Scripts()
+    scripts.feed(page)
+    return {
+        f"'sha256-{base64.b64encode(hashlib.sha256(body.encode()).digest()).decode()}'"
+        for body in scripts.bodies
+    }
+
+
+class TestConsentPolicy:
+    """CONSENT_CSP is a hand copy of fastmcp's default plus one script hash
+    (#974). These pin both halves, so a fastmcp upgrade that moves its default
+    fails here instead of drifting silently."""
+
+    async def _served(self) -> str:
+        wrapped = ConsentUsability(_app(200, _fastmcp_consent_page(CONSENT_CSP)))
+        _, body, _ = await _drive(wrapped, "GET")
+        return body
+
+    async def test_it_is_fastmcps_default_plus_the_guard_hash(self) -> None:
+        default = _meta_policy(_fastmcp_consent_page(None))
+        guard = _script_hashes(await self._served())
+        assert len(guard) == 1
+
+        assert f"{default}; script-src {guard.pop()}" == CONSENT_CSP
+
+    async def test_the_hash_admits_exactly_the_scripts_served(self) -> None:
+        served = await self._served()
+        assert _meta_policy(served) == CONSENT_CSP
+
+        directives = dict(d.strip().split(" ", 1) for d in CONSENT_CSP.split(";"))
+        assert set(directives["script-src"].split()) == _script_hashes(served)
+
+    def test_no_directive_admits_inline_script_wholesale(self) -> None:
+        directives = dict(d.strip().split(" ", 1) for d in CONSENT_CSP.split(";"))
+        for name in ("script-src", "default-src"):
+            assert "'unsafe-inline'" not in directives[name]
+            assert "'unsafe-eval'" not in directives[name]

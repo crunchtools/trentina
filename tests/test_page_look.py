@@ -168,6 +168,8 @@ class TestFastmcpPages:
         assert f"script-src 'sha256-{digest}'" in policy
         assert "unsafe-inline" not in policy.split("script-src", 1)[1]
         assert policy.startswith("default-src 'none'")
+        # The provider passes consent_ui's policy, not fastmcp's default.
+        assert policy == consent_ui.CONSENT_CSP
 
     def test_a_spent_consent_token(self, proxy: TestClient) -> None:
         location = _consent_url(proxy)
