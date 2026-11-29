@@ -1,0 +1,23 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "trentina's additions to the fleet preset it inherits from crunchtools/constitution.",
+  "packageRules": [
+    {
+      "description": [
+        "The L2 classifier's RunPod training pins (transformers, accelerate, safetensors",
+        "on the image's torch) move only alongside a training round: transformers went",
+        "4.57.6 -> 5.x with no round behind it, and three days of tuning measured the",
+        "new major against a 4.x baseline (#981). They are still proposed (S2), as one",
+        "PR of their own that never automerges, out of the fleet's minor-and-patch group."
+      ],
+      "matchFileNames": [
+        "scripts/l2-pod-requirements.txt"
+      ],
+      "groupName": "l2-pod-training-pins",
+      "automerge": false,
+      "prBodyNotes": [
+        "**Training pins (#981).** Merge only as part of an L2 training round, with the round's results on this PR; a new version measured against the old baseline is not a comparison."
+      ]
+    }
+  ]
+}
