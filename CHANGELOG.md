@@ -15,6 +15,9 @@ under that name.
 - **The L2 pod trains on transformers 4.57.6 again, with the shipped recipe's warmup (a2015).** The shipped model (`02c8a8ff`) trained and exported on 4.57.6, as its training.json and config.json record; Dependabot moved `scripts/l2-pod-requirements.txt` to 5.x the day after (07444084, then 5.23.0) with no training round behind it, so every a1813 round trained on a version the model it was measured against never saw. The pin and `warmup_ratio=0.06` are back to what trained it; 5.x had no `warmup_ratio`, and the `warmup_steps=0.06` that stood in for it is zero warmup on 4.x.
 - **The L2 pod and exporter share one transformers record (a2015).** `scripts/l2-constraints.txt` names the transformers both L2 training-time environments run (4.57.6), the optimum-onnx that caps the exporter there (0.1.0, `transformers<4.58.0`), and the shipped model's training.json by its sha256, with why. The pod installs through it with `-c`; the exporter's hash-locked input names the same pin.
 
+### Fixed
+- **L2 training data keeps an attack its envelope repeats (a2025).** `attack_at` refused a row whose attack text appeared twice, as it does under a title built from the text or in an infra record's `output_now` and `last_output`, so the trainer dropped it: 105 of 1,080 enveloped attack rows on short attacks, most of them lone attacks, and none at `b7fd8700`. A model trained on main's data fell from 43/44 to 36/44 on plain attacks. It now takes the longest stretch at its first appearance and falls back to a shorter one when an envelope cuts it.
+
 ## [6.34.0] - 2026-11-29
 
 ### Security
