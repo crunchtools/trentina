@@ -11,6 +11,8 @@ under that name.
 ## [Unreleased]
 
 ### Changed
+- A release moves `__version__` and server.json with pyproject.toml (`version-files`): the 6.35.0
+  release PR left `__version__` at 6.34.0, and sdlc's PR-time version check refused it.
 - CI: a release dispatch takes optional `item` and `includes` inputs (sdlc 0.23.0), so a release PR carries its work-item id and lists the items it ships.
 - **The shipped L2 model is the pipeline's image (a2019, #960).** `Containerfile`, `scripts/l2-builder/Containerfile` and `.oss-scanner/Containerfile` pin `trentina-l2-model@sha256:66caec2d`, the build 6.34.0's ci.yml made and signed from `scripts/l2-model/Containerfile`, in place of the hand-signed `02c8a8ff`. Its eight `/model/` files are byte-identical; only the signature's origin changes.
 - **The L2 pod trains on transformers 4.57.6 again, with the shipped recipe's warmup (a2015).** The shipped model (`02c8a8ff`) trained and exported on 4.57.6, as its training.json and config.json record; Dependabot moved `scripts/l2-pod-requirements.txt` to 5.x the day after (07444084, then 5.23.0) with no training round behind it, so every a1813 round trained on a version the model it was measured against never saw. The pin and `warmup_ratio=0.06` are back to what trained it; 5.x had no `warmup_ratio`, and the `warmup_steps=0.06` that stood in for it is zero warmup on 4.x.
