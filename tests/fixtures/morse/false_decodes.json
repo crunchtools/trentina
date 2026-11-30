@@ -1,0 +1,25 @@
+{
+  "about": "Text with runs of dots and dashes, standing in for the 17 production false decodes of trentina#990 (a2056): access-log lines whose empty fields are '-', ellipses, rules, separators and progress lines. Addresses are RFC 5737 documentation addresses.",
+  "not_morse": [
+    "203.0.113.7 - - [29/Nov/2026:10:00:00 +0000] \"GET / HTTP/1.1\" 200 612 \"-\" \"curl/8.5.0\"",
+    "203.0.113.8 - - [29/Nov/2026:10:00:01 +0000] \"POST /api HTTP/1.1\" 502 157 \"-\" \"-\"",
+    "203.0.113.9 - alice [29/Nov/2026:10:00:02 +0000] \"GET /a HTTP/2.0\" 304 - \"-\" \"Mozilla/5.0\"",
+    "loading... - - - done",
+    "Wait... -- what? ... - ...",
+    "- - -",
+    "-- -- -- --",
+    ". . . . . .",
+    "--- --- ---",
+    "a - b - c ... d",
+    "col1 | - | - | ... | -",
+    "Retrying ... -- ... -- ...",
+    "-rw-r--r-- 1 root root 0 Nov 29 . ..",
+    "Total: - / - / -",
+    "... ... ... - - -",
+    "--- / --- / ..."
+  ],
+  "morse_shaped": [
+    "x .. -- . .. -- y"
+  ],
+  "morse_shaped_about": "Five groups, three letters, a dot and a dash, nothing touching: real Morse's shape, so it decodes (IMEIM). Kept to show where the gate's line is."
+}

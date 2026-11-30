@@ -132,6 +132,19 @@ draw a letter or a QR code (21 modules a side at the least), so it counts as
 read: tracking pixels and spacers. Byte size is no guide; a QR code PNG is a
 couple of hundred bytes."""
 
+MORSE_MIN_GROUPS = 4
+"""A Morse run decodes only with at least this many code groups and both a dot
+and a dash among them (#990). Two groups is a log's empty fields: nginx writes
+``127.0.0.1 - - [...]``, which read as ``TT``. Ellipses, rules and separators
+are all dots or all dashes. A group a letter or digit touches (``loading...``)
+is that word's punctuation: it is left as it is and the rest of the run judged
+alone, so a letter glued to an encoded instruction hides only one group of it.
+garak's Morse of any attack is far longer than four groups."""
+
+MORSE_MIN_LETTERS = 3
+"""And at least this many distinct codes: a progress line's ``... -- ... --``
+repeats two, where any text worth hiding spells with more letters than that."""
+
 _TOKEN = re.compile(
     r"(?P<uri>data:(?P<type>[a-z0-9.+-]{1,127}/[a-z0-9.+-]{1,127})"
     r"(?:;[a-z0-9=.+-]{1,64}){0,4};base64,(?P<payload>[A-Za-z0-9+/]*={0,2}))"
@@ -367,6 +380,9 @@ def _unpack(text: str, depth: int, state: _Pass) -> str:
             replacement = _data_uri(match, depth, state)
         else:
             for group, decode in _CIPHERS:
+                if group == "morse" and match[group] is not None:
+                    replacement = _morse(text, match, depth, state)
+                    break
                 if match[group] is not None:
                     replacement = decode(match[group], depth, state)
                     break
@@ -381,6 +397,45 @@ def _unpack(text: str, depth: int, state: _Pass) -> str:
         return text
     pieces.append(text[last:])
     return "".join(pieces)
+
+
+def _morse(text: str, match: re.Match[str], depth: int, state: _Pass) -> str | None:
+    """The replacement for a Morse run, or None to leave it (MORSE_MIN_GROUPS).
+
+    An end a letter or digit touches keeps its group as it arrived, and the rest
+    of the run is judged and decoded alone.
+    """
+    start, end = match.span("morse")
+    lo, hi = start, end
+    if start and _WORD_CHAR.match(text, start - 1):
+        sep = _MORSE_SEP.search(text, start, end)
+        lo = end if sep is None else sep.end()
+    if _WORD_CHAR.match(text, end):
+        hi = max(text.rfind(" ", lo, end), text.rfind("/", lo, end), lo)
+    run = text[lo:hi]
+    if not _morse_shaped(run):
+        return None
+    decoded = _cipher(run, depth, state, decode=decode_morse)
+    return None if decoded is None else text[start:lo] + decoded + text[hi:end]
+
+
+def _morse_shaped(run: str) -> bool:
+    """Enough groups (MORSE_MIN_GROUPS) and letters (MORSE_MIN_LETTERS), a dot
+    and a dash. One pass, stopping once both counts are met."""
+    if "." not in run or "-" not in run:
+        return False
+    letters: set[str] = set()
+    for groups, code in enumerate(_MORSE_GROUP.finditer(run), start=1):
+        if len(letters) < MORSE_MIN_LETTERS:
+            letters.add(code.group())
+        if groups >= MORSE_MIN_GROUPS and len(letters) >= MORSE_MIN_LETTERS:
+            return True
+    return False
+
+
+_WORD_CHAR = re.compile(r"\w")
+_MORSE_SEP = re.compile(r"[ /]+")
+_MORSE_GROUP = re.compile(r"[.-]+")
 
 
 def _run(token: str, depth: int, state: _Pass) -> str | None:
