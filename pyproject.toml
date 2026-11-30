@@ -461,6 +461,9 @@ argv = [
 
 [tool.sdlc]
 repo-kinds = ["security-gateway"]
+# The package __version__ and the MCP registry entry carry the release version; a release
+# moves them with pyproject.toml.
+version-files = ["src/trentina/__init__.py", "server.json"]
 # The release image is built by the `image` job, which plans the container build.
 stacks = ["container"]
 
