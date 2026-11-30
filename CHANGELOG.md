@@ -10,6 +10,8 @@ under that name.
 
 ## [Unreleased]
 
+## [6.35.0] - 2026-11-30
+
 ### Changed
 - A release moves `__version__` and server.json with pyproject.toml (`version-files`): the 6.35.0
   release PR left `__version__` at 6.34.0, and sdlc's PR-time version check refused it.
