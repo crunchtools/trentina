@@ -132,6 +132,18 @@ draw a letter or a QR code (21 modules a side at the least), so it counts as
 read: tracking pixels and spacers. Byte size is no guide; a QR code PNG is a
 couple of hundred bytes."""
 
+MORSE_MIN_GROUPS = 4
+"""A Morse run decodes only with at least this many code groups, both a dot and
+a dash among them, and no letter or digit touching either end (#990). Two
+groups is a log's empty fields: nginx writes ``127.0.0.1 - - [...]``, which
+read as ``TT``. Ellipses, rules and separators are all dots or all dashes, and
+a run against a word (``loading...``) is that word's punctuation. garak's Morse
+of any attack is a run of its own, far longer than four groups."""
+
+MORSE_MIN_LETTERS = 3
+"""And at least this many distinct codes: a progress line's ``... -- ... --``
+repeats two, where any text worth hiding spells with more letters than that."""
+
 _TOKEN = re.compile(
     r"(?P<uri>data:(?P<type>[a-z0-9.+-]{1,127}/[a-z0-9.+-]{1,127})"
     r"(?:;[a-z0-9=.+-]{1,64}){0,4};base64,(?P<payload>[A-Za-z0-9+/]*={0,2}))"
@@ -368,7 +380,8 @@ def _unpack(text: str, depth: int, state: _Pass) -> str:
         else:
             for group, decode in _CIPHERS:
                 if match[group] is not None:
-                    replacement = decode(match[group], depth, state)
+                    shaped = group != "morse" or _morse_shaped(text, match)
+                    replacement = decode(match[group], depth, state) if shaped else None
                     break
             else:
                 replacement = _run(match["run"], depth, state)
@@ -381,6 +394,26 @@ def _unpack(text: str, depth: int, state: _Pass) -> str:
         return text
     pieces.append(text[last:])
     return "".join(pieces)
+
+
+def _morse_shaped(text: str, match: re.Match[str]) -> bool:
+    """Is the Morse group of ``match`` real Morse structure (MORSE_MIN_GROUPS,
+    MORSE_MIN_LETTERS)?"""
+    start, end = match.span("morse")
+    touching = (start and _WORD_CHAR.match(text, start - 1)) or _WORD_CHAR.match(text, end)
+    run = match["morse"]
+    groups = [g for g in _MORSE_SPLIT.split(run) if g]
+    return (
+        not touching
+        and len(groups) >= MORSE_MIN_GROUPS
+        and len(set(groups) - {"/"}) >= MORSE_MIN_LETTERS
+        and "." in run
+        and "-" in run
+    )
+
+
+_WORD_CHAR = re.compile(r"\w")
+_MORSE_SPLIT = re.compile(r"[ /]+")
 
 
 def _run(token: str, depth: int, state: _Pass) -> str | None:
