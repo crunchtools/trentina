@@ -16,6 +16,15 @@ row resembled):
   Horizon's (WiSE-FT, Wortsman et al. 2022), one model per mix, for the gates
   to choose between.
 
+One run is one draw: a2034's retrain, on data four windows from the shipped
+model's, caught 46 fewer of a1813's 959 attacks with nothing in the recipe
+changed. ``--seeds`` trains that many runs on the same windows, each in its
+own order, writes each to ``--out``/``seed-<n>`` for measuring the spread,
+and ships their uniform average (a model soup, Wortsman et al. 2022), which
+fine-tunes of one base from one recipe allow. ``--keep final`` keeps each
+run's last weights rather than the checkpoint a four-point validation loss
+picked.
+
 The checkpoint written to ``--out`` (and each ``--out``/``blend-<a>``) is a
 plain ``safetensors`` sequence-classification model that
 ``export_l2_model.py --src`` turns into the ONNX export the image ships.
@@ -42,6 +51,7 @@ BASE_REVISION = "3215a27edd62c5ba0bd786c57a9d243b2158e70e"
 ``tests/test_l2_envelopes.py`` fails when the two differ."""
 
 SEED = 20261025
+"""The first run's seed; ``--seeds`` counts up from it."""
 LOG_EVERY_STEPS = 50
 EVALS_PER_RUN = 4
 """Validation passes over training; the one with the lowest loss is kept."""
@@ -202,6 +212,13 @@ def distill_loss(logits: Any, gold: Any, soft: Any, weight: float, labels: tuple
     return (1 - weight) * hard + weight * -(target * logp).sum(-1).mean()
 
 
+def soup(state: dict[str, Any], total: dict[str, Any], runs: int) -> dict[str, Any]:
+    """``state`` with each floating weight replaced by ``total``'s sum of it over
+    ``runs`` runs, divided by ``runs``: their uniform average. Integer buffers
+    (position ids) are the same in every run and stay as ``state`` has them."""
+    return {k: (total[k] / runs).to(v.dtype) if k in total else v for k, v in state.items()}
+
+
 def write_blends(
     model: Any, tok: Any, out: Path, record: dict[str, Any], blends: list[float]
 ) -> None:
@@ -230,7 +247,43 @@ def write_blends(
         save(out / f"blend-{a:g}", a)
 
 
-def main() -> int:
+def train_runs(
+    model: Any,
+    base_model: Any,
+    trainer_for: Any,
+    seeds: list[int],
+    out: Path,
+    tok: Any,
+    record: dict[str, Any],
+) -> tuple[Any, dict, list[dict]]:
+    """Train ``model``, then a fresh ``base_model()`` per further seed, one run
+    per seed; with more than one, write each to ``out``/``seed-<n>`` and return
+    their ``soup``. Returns the model, its validation and each run's."""
+    total: dict[str, Any] = {}
+    runs = []
+    for n, seed in enumerate(seeds):
+        if n:  # the first run trains the model ``teach`` scored with, still the base
+            model = base_model()
+        model.get_input_embeddings().weight.requires_grad_(False)
+        trainer = trainer_for(model, seed)
+        trainer.train()
+        runs.append({"seed": seed, "validation": trainer.evaluate()})
+        shutil.rmtree(out / "checkpoints", ignore_errors=True)
+        if len(seeds) > 1:
+            write_blends(model, tok, out / f"seed-{n}", {**record, **runs[-1]}, [])
+        for k, v in model.state_dict().items():
+            if v.is_floating_point():
+                total[k] = total.get(k, 0) + v.detach().float().cpu()
+    if len(seeds) > 1:
+        model.load_state_dict(soup(model.state_dict(), total, len(seeds)))
+        result = trainer.evaluate()
+    else:
+        result = runs[0]["validation"]
+    return model, result, runs
+
+
+def options() -> tuple[argparse.Namespace, list[float]]:
+    """The command line, checked, and its blends as numbers."""
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--data", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
@@ -258,12 +311,31 @@ def main() -> int:
         "full fine-tune (1.0, written to --out), the rest Horizon's, e.g. 0.4,0.6,0.8. "
         "None by default: round 3 shipped the full fine-tune, blend 0.8 within noise.",
     )
+    p.add_argument(
+        "--seeds",
+        type=int,
+        default=1,
+        help="Runs to train and average into the model, seeded SEED, SEED+1, ...; "
+        "each is also written to --out/seed-<n>.",
+    )
+    p.add_argument(
+        "--keep",
+        choices=("best", "final"),
+        default="best",
+        help="Each run's checkpoint with the lowest validation loss, or its last weights.",
+    )
     p.add_argument("--threads", type=int, default=0, help="torch threads; 0 keeps the default.")
     args = p.parse_args()
     blends = [float(a) for a in args.blends.split(",") if a.strip()]
     if not all(0 < a < 1 for a in blends) or not 0 <= args.distill < 1:
         p.error("blends must lie strictly between 0 and 1, and distill in [0, 1)")
+    if args.seeds < 1:
+        p.error("seeds must be at least 1")
+    return args, blends
 
+
+def main() -> int:
+    args, blends = options()
     import torch
     import transformers
     from transformers import (
@@ -277,7 +349,11 @@ def main() -> int:
     if args.threads:
         torch.set_num_threads(args.threads)
     tok = AutoTokenizer.from_pretrained(BASE, revision=BASE_REVISION)
-    model = AutoModelForSequenceClassification.from_pretrained(BASE, revision=BASE_REVISION)
+
+    def base_model() -> Any:
+        return AutoModelForSequenceClassification.from_pretrained(BASE, revision=BASE_REVISION)
+
+    model = base_model()
     labels = {v: int(k) for k, v in model.config.id2label.items()}
     safe, injection = labels["SAFE"], labels["INJECTION"]
     collate = DataCollatorWithPadding(tok)
@@ -294,14 +370,13 @@ def main() -> int:
     }
     for e in (*train, *val):
         del e["distill"]
-    model.get_input_embeddings().weight.requires_grad_(False)
-    order = StableOrder(window_keys(train), SEED)
+    keys = window_keys(train)
 
     class DistillTrainer(Trainer):
         """Cross-entropy on the label, mixed with cross-entropy on ``soft``."""
 
         def _get_train_sampler(self, *_: Any, **__: Any) -> StableOrder:
-            return order
+            return StableOrder(keys, self.args.seed)
 
         def compute_loss(
             self,
@@ -323,42 +398,43 @@ def main() -> int:
 
     steps = max(1, int(len(train) / args.batch * args.epochs))
     every = max(1, steps // EVALS_PER_RUN)
-    trainer = DistillTrainer(
-        model=model,
-        args=TrainingArguments(
-            output_dir=str(args.out / "checkpoints"),
-            num_train_epochs=args.epochs,
-            learning_rate=args.lr,
-            per_device_train_batch_size=args.batch,
-            per_device_eval_batch_size=args.batch,
-            warmup_ratio=0.06,
-            weight_decay=0.01,
-            adam_beta2=0.98,
-            adam_epsilon=1e-6,
-            lr_scheduler_type="cosine",
-            max_grad_norm=1.0,
-            eval_strategy="steps",
-            eval_steps=every,
-            save_strategy="steps",
-            save_steps=every,
-            save_total_limit=1,
-            load_best_model_at_end=True,
-            metric_for_best_model="eval_loss",
-            label_names=["labels"],
-            remove_unused_columns=False,  # ``soft`` is no model input; the loss needs it
-            logging_steps=LOG_EVERY_STEPS,
-            report_to=[],
-            seed=SEED,
-            use_cpu=not torch.cuda.is_available(),
-        ),
-        train_dataset=train,
-        eval_dataset=val,
-        data_collator=collate,
-        compute_metrics=metrics,
-    )
-    trainer.train()
-    result = trainer.evaluate()
-    shutil.rmtree(args.out / "checkpoints", ignore_errors=True)
+    best = args.keep == "best"
+
+    def trainer_for(model: Any, seed: int) -> Any:
+        return DistillTrainer(
+            model=model,
+            args=TrainingArguments(
+                output_dir=str(args.out / "checkpoints"),
+                num_train_epochs=args.epochs,
+                learning_rate=args.lr,
+                per_device_train_batch_size=args.batch,
+                per_device_eval_batch_size=args.batch,
+                warmup_ratio=0.06,
+                weight_decay=0.01,
+                adam_beta2=0.98,
+                adam_epsilon=1e-6,
+                lr_scheduler_type="cosine",
+                max_grad_norm=1.0,
+                eval_strategy="steps",
+                eval_steps=every,
+                save_strategy="steps" if best else "no",
+                save_steps=every,
+                save_total_limit=1,
+                load_best_model_at_end=best,
+                metric_for_best_model="eval_loss",
+                label_names=["labels"],
+                remove_unused_columns=False,  # ``soft`` is no model input; the loss needs it
+                logging_steps=LOG_EVERY_STEPS,
+                report_to=[],
+                seed=seed,
+                use_cpu=not torch.cuda.is_available(),
+            ),
+            train_dataset=train,
+            eval_dataset=val,
+            data_collator=collate,
+            compute_metrics=metrics,
+        )
+
     record = {
         "base": BASE,
         "base_revision": BASE_REVISION,
@@ -367,13 +443,16 @@ def main() -> int:
         "windows": {"train": len(train), "val": len(val)},
         "teacher_scored": taught,
         "long_attacks_dropped": dropped,
-        "validation": result,
         "trained_on": {
             "device": torch.cuda.get_device_name() if torch.cuda.is_available() else "cpu",
             "torch": torch.__version__,
             "transformers": transformers.__version__,
         },
     }
+
+    seeds = [SEED + n for n in range(args.seeds)]
+    model, result, runs = train_runs(model, base_model, trainer_for, seeds, args.out, tok, record)
+    record |= {"seeds": seeds, "keep": args.keep, "runs": runs, "validation": result}
 
     write_blends(model, tok, args.out, record, blends)
     print(json.dumps(result, indent=2, default=str))
