@@ -45,7 +45,7 @@ def _mock_transport(monkeypatch: pytest.MonkeyPatch, handler: Any) -> None:
 def _stub_check(monkeypatch: pytest.MonkeyPatch, pinned: list[str]) -> None:
     """Stub checked_target to record the host it was asked for (pin-before-send)."""
 
-    async def fake(_profile: Any, host: str) -> ResolvedTarget:
+    async def fake(_profile: Any, host: str, _port: int = 443) -> ResolvedTarget:
         pinned.append(host)
         return ResolvedTarget(host, 443, (ADDR,), _seal=_TARGET_SEAL)
 
@@ -159,3 +159,46 @@ async def test_close_profile_closes_only_that_profiles_clients(
     assert len(upstream._pool) == 3
     await upstream.close_profile("agent1")
     assert set(upstream._pool) == {("agent2", "a.example.com", 443)}
+
+
+@pytest.mark.parametrize(("listed", "refused"), [("lab", True), ("lab:5432", False)])
+async def test_a_private_name_is_checked_on_the_port_it_is_dialed_on(
+    monkeypatch: pytest.MonkeyPatch, listed: str, refused: bool
+) -> None:
+    """The guard is asked about the origin's own port, not 443: a name listed
+    bare may answer privately on 443, but not on :5432 by naming it (a2142)."""
+    from trentina import config as config_mod
+    from trentina.reach import egress
+
+    monkeypatch.setenv("TRENTINA_FETCH_PRIVATE_NAMES", listed)
+    monkeypatch.setattr(config_mod, "_config", None)
+
+    async def private(_host: str, _port: int) -> list[str]:
+        return ["10.0.0.5"]
+
+    monkeypatch.setattr(egress, "_resolve", private)
+    upstream._checked.clear()
+    sent: list[httpx.URL] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent.append(request.url)
+        return httpx.Response(200)
+
+    _mock_transport(monkeypatch, handler)
+    try:
+        if refused:
+            with pytest.raises(egress.EgressRefusedError) as caught:
+                async with upstream.pinned_send(
+                    _profile(), "GET", "https://lab:5432/x", idle=10.0, headers={}
+                ):
+                    pass
+            assert (caught.value.reason, sent) == ("non_global_address", [])
+        else:
+            async with upstream.pinned_send(
+                _profile(), "GET", "https://lab:5432/x", idle=10.0, headers={}
+            ):
+                pass
+            assert len(sent) == 1
+            assert ("agent1", "lab", 5432) in upstream._checked
+    finally:
+        upstream._checked.clear()

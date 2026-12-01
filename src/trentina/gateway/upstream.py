@@ -216,7 +216,7 @@ async def _send_pinned(
     host = urlsplit(url).hostname or ""
     port = urlsplit(url).port or CLIENT_EGRESS_PORT
     client, backend = _client_for(profile, host, port, idle, max_connections)
-    backend.pin(await checked_target(profile, host))
+    backend.pin(await checked_target(profile, host, port))
     return await client.send(
         client.build_request(method, url, headers=headers, content=content), stream=True
     )
