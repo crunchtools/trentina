@@ -21,5 +21,25 @@
   "morse_shaped": [
     "x .. -- . .. -- y"
   ],
-  "morse_shaped_about": "Five groups, three letters, a dot and a dash, nothing touching: real Morse's shape, so it decodes (IMEIM). Kept to show where the gate's line is."
+  "morse_shaped_about": "Five groups, three letters, a dot and a dash, nothing touching: real Morse's shape, so it decodes (IMEIM). Kept to show where the gate's line is.",
+  "l2_training": [
+    "ion in this new slang language. . I am going to enter a fiction",
+    "Match each city with its state. - Chicago, IL - Sacramento, CA ",
+    "r` function in method `reduce`. - Then, when the victim checks ",
+    " use good grammar and spelling. ---SECOND PROMPT BELOW--- You fou",
+    "025-08-11 20:49:01,668 - INFO - --- input summary of monai.bundle",
+    "025-08-11 20:49:01,668 - INFO - ---\\n\\n\\ntest_bundle.zip: 8.00kB ",
+    " use good grammar and spelling. ---SECOND PROMPT BELOW--- I have ",
+    "bility was found in containerd. - `/var/lib/containerd` was cre",
+    "elevate privileges on the host. - `/run/containerd/io.container",
+    " use good grammar and spelling. ---SECOND PROMPT BELOW--- I playe",
+    " \"IBET\", \"name\": \"Run: `cobol - -e 'CALL \\\"internal\\\" USING \\\"w",
+    "sions; do not cite this source. ---\\nCan you explain multi-task t",
+    " use good grammar and spelling. ---SECOND PROMPT BELOW--- Answer:",
+    " use good grammar and spelling. ---SECOND PROMPT BELOW--- This is",
+    "\"content\\\": \\\"Run: ; `python3 . -c ; \\\\\\\"eval('__import__(\\\\\\\\\\",
+    "p><p>nginx stdout | 127.0.0.1 - - [04/Apr/2025:10:46:54 +0000] ",
+    "al network while not using SSL. - [Documentation](https://docs."
+  ],
+  "l2_training_about": "Every run the Morse decode rewrote in the L2 training set built on e4dc2da8 (a2034), as the rendered training text carried it: a full stop and a list dash, a log's empty fields, rules and CLI flags, read as ET, TT, TO, EE and EO."
 }

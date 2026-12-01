@@ -565,6 +565,11 @@ class TestMorseIsReadOnlyWhereItIsMorse:
     def test_ordinary_text_with_dots_and_dashes_is_left_as_it_arrived(self, text: str) -> None:
         assert unpack(text).text == text
 
+    @pytest.mark.parametrize("text", _MORSE_FIXTURES["l2_training"])
+    def test_the_l2_training_sets_false_decodes_are_left_as_they_arrived(self, text: str) -> None:
+        """a2034: each run the gate's absence rewrote in a built training set."""
+        assert unpack(text).text == text
+
     def test_an_nginx_log_line_is_left_whole_in_a_longer_read(self) -> None:
         log = "\n".join(_MORSE_FIXTURES["not_morse"][:3])
         assert unpack(log).text == log
