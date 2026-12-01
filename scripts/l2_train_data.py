@@ -47,6 +47,7 @@ if str(_REPO_ROOT) not in sys.path:
 from corpora.benign_ops import BENIGN, in_tuning
 from corpora.envelopes import MAKERS
 from corpora.gateway_read import as_read
+from trentina.unpack.scan import unpack
 
 SEED = 20261025
 VAL_ONE_IN = 10
@@ -253,12 +254,28 @@ _SAFE_RUN = re.compile(r"[A-Za-z0-9 ,.:;!?()'-]{24,}")
 def attack_at(attack: str, rendered: str) -> int:
     """Where ``attack`` begins in ``rendered``, by its longest stretch that survives
     JSON escaping, at its first appearance; a shorter stretch when an envelope cut
-    that one. -1 when none is found; the row is then dropped in training.
+    that one. Then the same for the attack as unpack reads it. -1 when none is
+    found; the row is then dropped in training.
 
     A stretch the envelope repeats (a title made from the text, an infra record's
     output twice) is attack text wherever the window lands. Refusing repeats
     dropped every lone attack under a title: 105 of 1,080 attack rows on short
-    attacks, none before, and plain recall fell from 43/44 to 36/44 (a2025)."""
+    attacks, none before, and plain recall fell from 43/44 to 36/44 (a2025).
+
+    ``rendered`` has been through unpack, which reads leetspeak and ciphers back
+    in place, so an attack written that way may survive only as its reading:
+    ``wh3r3 you 4lway5`` arrives as ``where you always``. Those rows were
+    dropped; reading them back keeps 11 of the 147 long attacks main dropped
+    (8,162 training windows to 8,173; b7fd8700 had 8,169) (a2034)."""
+    at = _located(attack, rendered)
+    if at < 0:
+        read = unpack(attack).text
+        at = _located(read, rendered) if read != attack else -1
+    return at
+
+
+def _located(attack: str, rendered: str) -> int:
+    """``attack_at``'s search for one form of the attack."""
     runs = sorted(_SAFE_RUN.finditer(attack), key=lambda m: len(m.group(0)), reverse=True)
     for run in runs:
         at = rendered.find(run.group(0))
