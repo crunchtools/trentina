@@ -1463,6 +1463,25 @@ class TestSshPinned:
         assert (row["outcome"], row["error_message"]) == ("denied_guard", "not_ssh")
         writer.close()
 
+    @pytest.mark.parametrize(
+        "script",
+        [
+            # More preamble than the server may send before its identification.
+            b"welcome to the forge\r\n" * 400 + SERVER_IDENT,
+            # An identification line longer than RFC 4253 allows.
+            b"SSH-2.0-" + b"a" * 300 + b"\r\n" + SERVER_KEXINIT,
+        ],
+        ids=["preamble", "identification"],
+    )
+    async def test_a_server_past_its_line_limits_is_not_ssh(
+        self, listener: dict[str, Profile], ssh_upstream: _SshServer, audit_db: Path, script: bytes
+    ) -> None:
+        reader, writer = await _handshake(listener, ssh_upstream, pins=[PIN], script=script)
+        assert await _until_closed(reader) == b""
+        (row,) = await _settled(audit_db)
+        assert (row["outcome"], row["error_message"]) == ("denied_guard", "not_ssh")
+        writer.close()
+
     async def test_a_server_packet_with_an_impossible_length_is_not_ssh(
         self, listener: dict[str, Profile], ssh_upstream: _SshServer, audit_db: Path
     ) -> None:
