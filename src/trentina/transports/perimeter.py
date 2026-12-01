@@ -1131,7 +1131,7 @@ async def _dial_stream(
     """Resolve ``host`` through the egress guard and connect to what was checked,
     each checked address in turn; one that refuses or times out is passed over."""
     try:
-        target = await checked_target(profile, host)
+        target = await checked_target(profile, host, port)
     except GuardRefusedError as exc:
         if exc.reason == RESOLVER_BUSY:
             raise RefusedError(RESOLVER_BUSY) from None

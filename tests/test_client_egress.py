@@ -694,7 +694,7 @@ class TestABurstIsOneLookup:
             writer.close()
         assert asked == [ALLOWED]
 
-        key = ("agent1", ALLOWED)
+        key = ("agent1", ALLOWED, 443)
         _until, target = upstream_mod._checked[key]
         upstream_mod._checked[key] = (time.monotonic() - 1, target)
         response, _reader, writer = await _connect()
@@ -724,7 +724,7 @@ class TestABurstIsOneLookup:
     ) -> None:
         _response, _reader, writer = await _connect()
         writer.close()
-        assert list(upstream_mod._checked) == [("agent1", ALLOWED)]
+        assert list(upstream_mod._checked) == [("agent1", ALLOWED, 443)]
 
     async def test_no_free_resolver_slot_is_busy_and_not_a_defense_block(
         self,
@@ -755,8 +755,8 @@ class TestABurstIsOneLookup:
         self._counting(monkeypatch, [PUBLIC_ADDRESS])
         _response, _reader, writer = await _connect()
         writer.close()
-        key = ("agent1", ALLOWED)
-        other = ("agent2", ALLOWED)
+        key = ("agent1", ALLOWED, 443)
+        other = ("agent2", ALLOWED, 443)
         _until, target = upstream_mod._checked[key]
         upstream_mod._checked[key] = (time.monotonic() - 1, target)
         upstream_mod._checked[other] = (time.monotonic() - 1, target)
@@ -775,7 +775,7 @@ class TestABurstIsOneLookup:
         release = asyncio.Event()
         calls = 0
 
-        async def check(_url: str) -> egress.ResolvedTarget:
+        async def check(_url: str, **_options: bool) -> egress.ResolvedTarget:
             nonlocal calls
             calls += 1
             await release.wait()
@@ -783,7 +783,7 @@ class TestABurstIsOneLookup:
 
         monkeypatch.setattr(upstream_mod, "check_url", check)
         profile = _profile()
-        key = (profile.name, ALLOWED)
+        key = (profile.name, ALLOWED, 443)
         waiting = asyncio.create_task(upstream_mod.checked_target(profile, ALLOWED))
         while not calls:  # until the shared check itself is running
             await asyncio.sleep(0)
@@ -804,7 +804,7 @@ class TestABurstIsOneLookup:
     ) -> None:
         release = asyncio.Event()
 
-        async def check(_url: str) -> egress.ResolvedTarget:
+        async def check(_url: str, **_options: bool) -> egress.ResolvedTarget:
             await release.wait()
             return egress.ResolvedTarget(ALLOWED, 443, (PUBLIC_ADDRESS,), _seal=egress._TARGET_SEAL)
 
@@ -1041,6 +1041,19 @@ class TestSshRefusals:
         )
         assert admitted.destination == f"{SSH_HOST}:2222"
 
+    def test_a_destination_too_long_for_the_row_is_refused_whole(self) -> None:
+        """Never cut short: the relay reads the port back from the destination."""
+        longest = ".".join(("a" * 63, "b" * 63, "c" * 63, "d" * 61))
+        assert (
+            client_egress.ConnectListener()
+            .admit(f"CONNECT {longest}:22 HTTP/1.1\r\n\r\n".encode())
+            .destination
+            == f"{longest}:22"
+        )
+        with pytest.raises(client_egress.TunnelRefusedError) as exc:
+            client_egress.parse_connect(f"CONNECT {longest}:2222 HTTP/1.1\r\n\r\n".encode())
+        assert exc.value.reason == "malformed"
+
     @pytest.mark.parametrize(
         ("host", "port", "reason"),
         [
@@ -1108,6 +1121,32 @@ class TestSshRefusals:
         assert await _closed(reader)
         assert ssh_upstream.dialed == []
         writer.close()
+
+    @pytest.mark.parametrize("ports", [frozenset(), frozenset({2222})])
+    async def test_a_private_name_reaches_only_the_port_its_entry_names(
+        self,
+        ssh_listener: dict[str, Profile],
+        ssh_upstream: _SshServer,
+        monkeypatch: pytest.MonkeyPatch,
+        ports: frozenset[int],
+    ) -> None:
+        """a1063 holds through an SSH grant: a bare entry lifts the address rule
+        on 80 and 443 only, and ``name:2222`` on 2222 only, so a private answer
+        on 22 is refused either way."""
+        monkeypatch.setattr(config_mod.get_config(), "fetch_private_ports", {SSH_HOST: ports})
+        monkeypatch.setattr(egress, "_lookup", lambda _host, _port: ["10.0.0.9"])
+        response, reader, writer = await _connect(SSH_HOST, 22)
+        assert b"X-Trentina-Reason: non_global_address\r\n" in response
+        assert await _closed(reader)
+        assert ssh_upstream.dialed == []
+        writer.close()
+
+    async def test_each_port_is_its_own_check(
+        self, ssh_listener: dict[str, Profile], ssh_upstream: _SshServer
+    ) -> None:
+        for port in (22, 443):
+            await upstream_mod.checked_target(ssh_listener["agent1"], SSH_HOST, port)
+        assert set(upstream_mod._checked) == {("agent1", SSH_HOST, 22), ("agent1", SSH_HOST, 443)}
 
     async def test_an_unlisted_port_is_audited_with_its_destination(
         self, ssh_listener: dict[str, Profile], ssh_upstream: _SshServer, audit_db: Path
@@ -1287,7 +1326,11 @@ class TestSshPinned:
         assert got == SERVER_IDENT + SERVER_KEXINIT
         assert reply not in got
         (row,) = await _settled(audit_db)
-        assert (row["outcome"], row["error_message"]) == ("denied_guard", "host_key_mismatch")
+        # The row names the key the server presented: HOST_KEY's is PIN.
+        assert (row["outcome"], row["error_message"]) == (
+            "denied_guard",
+            f"host_key_mismatch {PIN}",
+        )
         writer.close()
 
     async def test_a_reply_ahead_of_the_kexinit_never_reaches_the_client(
@@ -1309,7 +1352,7 @@ class TestSshPinned:
         reader, writer = await _handshake(listener, ssh_upstream, pins=[PIN], script=script)
         assert await _until_closed(reader) == SERVER_IDENT + SERVER_KEXINIT
         (row,) = await _settled(audit_db)
-        assert row["error_message"] == "host_key_mismatch"
+        assert row["error_message"].startswith("host_key_mismatch SHA256:")
         writer.close()
 
     async def test_the_client_kexinit_still_reaches_the_server_before_the_reply(
@@ -1351,7 +1394,7 @@ class TestSshPinned:
         got = await _until_closed(reader)
         assert got == SERVER_IDENT + SERVER_KEXINIT + group
         (row,) = await _settled(audit_db)
-        assert row["error_message"] == "host_key_mismatch"
+        assert row["error_message"].startswith("host_key_mismatch SHA256:")
         writer.close()
 
     async def test_no_common_key_exchange_is_no_host_key(

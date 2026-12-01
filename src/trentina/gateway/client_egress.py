@@ -149,10 +149,13 @@ reason codes. Closed, so the audit never carries the caller's text there."""
 
 class TunnelRefusedError(RefusedError):
     """A tunnel the gateway will not open, or will not keep open. A
-    ``RefusedError``, so the perimeter spine answers it like any other."""
+    ``RefusedError``, so the perimeter spine answers it like any other.
+    ``detail``, when given, is the row's reason in its place."""
 
-    def __init__(self, status: HTTPStatus, reason: str, outcome: Outcome) -> None:
-        super().__init__(reason, status=status, outcome=outcome)
+    def __init__(
+        self, status: HTTPStatus, reason: str, outcome: Outcome, detail: str | None = None
+    ) -> None:
+        super().__init__(reason, status=status, outcome=outcome, detail=detail)
 
 
 @dataclass
@@ -192,6 +195,8 @@ def parse_connect(head: bytes) -> tuple[str, int]:
         or not port.isdigit()
         or not 0 < int(port) <= _MAX_PORT
         or not is_dns_name(host)
+        # The destination is the row's and the relay's: never cut short.
+        or len(f"{host}:{int(port)}") > MAX_DESTINATION_CHARS
     ):
         raise TunnelRefusedError(HTTPStatus.BAD_REQUEST, "malformed", Outcome.DENIED_GUARD)
     return host, int(port)
@@ -534,9 +539,14 @@ async def _forward_to_reply(
                 _SSH_MSG_KEX_GEX_REPLY if chosen.startswith(_SSH_GEX_PREFIX) else _SSH_MSG_KEX_REPLY
             )
             if payload[0] == reply:
-                if host_key_fingerprint(payload) not in pins:
+                if (presented := host_key_fingerprint(payload)) not in pins:
+                    # The row names the key the server presented, so a rotation
+                    # reads apart from an impostor. A digest, not the server's text.
                     raise TunnelRefusedError(
-                        HTTPStatus.FORBIDDEN, "host_key_mismatch", Outcome.DENIED_GUARD
+                        HTTPStatus.FORBIDDEN,
+                        "host_key_mismatch",
+                        Outcome.DENIED_GUARD,
+                        detail=f"host_key_mismatch {presented}",
                     )
                 await _forward(client, tunnel, "received", wire)
                 return
@@ -628,7 +638,7 @@ class ConnectListener(Listener):
         host, port = parse_connect(head)
         return Admitted(
             origin=AgentUrl(f"https://{host}:{port}"),
-            destination=f"{host}:{port}"[:MAX_DESTINATION_CHARS],
+            destination=f"{host}:{port}",
         )
 
     async def relay(self, client: Any, upstream: Any, op: Operation) -> None:

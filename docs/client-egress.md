@@ -96,11 +96,12 @@ reaches the client, so the client never authenticates to that server. Without
 pins, the client's own `known_hosts` is the only check. Pinning checks that the
 server is the one named. It does not read the session.
 
-The resolved address must pass the egress guard like any other. An internal
-forge that resolves to a private address needs its name in
-`TRENTINA_FETCH_PRIVATE_NAMES`: the tunnel's address check asks about
-`https://name:443`, so any entry for the name lifts the address rule, whatever
-port it lists, and so does `TRENTINA_FETCH_ALLOW_PRIVATE`. See
+The resolved address must pass the egress guard like any other, on the port
+the grant names: the grant lifts the 80/443 port rule for a global address
+only. An internal forge that resolves to a private address needs its name in
+`TRENTINA_FETCH_PRIVATE_NAMES` with that port (`gitlab.example.com:22` or
+`:*`); a bare name lifts the address rule on 80 and 443 only, so an SSH grant
+is never a licence for a private host's other services. See
 [Configuration](configuration.md).
 
 ## What a tunnel must pass
@@ -172,7 +173,7 @@ and the reason is in the audit row. For TLS: `no_hello`, `not_tls` or
 | `no_ident` | No identification line within 10 seconds. |
 | `not_ssh` | The first line is not `SSH-2.0-`, or the key exchange is malformed. |
 | `no_host_key` | A pinned server's host key did not arrive within 30 seconds or 8 packets, no kex algorithm is common, or the server closed first. |
-| `host_key_mismatch` | The host key matches none of the pins. The reply never reached the client. |
+| `host_key_mismatch` | The host key matches none of the pins. The reply never reached the client. The row's reason is followed by the fingerprint the server presented, so a rotation reads apart from an impostor. |
 
 ## Audit
 

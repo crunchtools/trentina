@@ -1028,7 +1028,7 @@ class TestWhereItGoes:
     async def test_no_lookup_slot_is_503_and_not_a_verdict(
         self, stack: _Stack, audit_db: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        async def busy(_url: str) -> None:
+        async def busy(_url: str, **_options: bool) -> None:
             raise egress.EgressRefusedError("resolver_busy")
 
         monkeypatch.setattr(upstream, "check_url", busy)

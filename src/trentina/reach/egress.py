@@ -195,11 +195,14 @@ async def _resolve(host: str, port: int) -> list[str]:
         raise EgressRefusedError("unresolvable") from exc
 
 
-async def check_url(url: str | httpx.URL) -> ResolvedTarget:
+async def check_url(url: str | httpx.URL, *, operator_port: bool = False) -> ResolvedTarget:
     """Refuse a URL the gateway must not fetch; otherwise the addresses to pin.
 
     Args:
         url: an absolute URL, as the agent sent it or as a redirect built it.
+        operator_port: the operator granted this name on this port (an SSH
+            tunnel, #1000), which lifts the 80/443 rule for a global address.
+            A private answer still needs the port on its private-names entry.
 
     Returns:
         The host as httpx will connect to it (IDNA-encoded, IPv6 without
@@ -225,8 +228,13 @@ async def check_url(url: str | httpx.URL) -> ResolvedTarget:
     # `::1` would lift the rules for the address itself (a1067).
     config = get_config()
     literal = is_address_literal(host)
-    private_name = not literal and host.lower() in config.fetch_private_names
-    if port not in ALLOWED_PORTS and (literal or not config.private_name_port(host.lower(), port)):
+    private_port = not literal and config.private_name_port(host.lower(), port)
+    private_name = (
+        not literal
+        and host.lower() in config.fetch_private_names
+        and (port in ALLOWED_PORTS or private_port)
+    )
+    if port not in ALLOWED_PORTS and not operator_port and not private_port:
         raise EgressRefusedError("port")
     if not host:
         raise EgressRefusedError("unresolvable")
