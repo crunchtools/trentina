@@ -20,6 +20,10 @@ under that name.
 - **L2 training data keeps an attack unpack has read back (a2034).** Rendered training text has been through unpack, which reads leetspeak and ciphers back in place (#720, #744), so an attack written that way (`wh3r3 you 4lway5`) survived only as its reading and `attack_at` found nothing: the long row was dropped. `attack_at` now also looks for the attack as unpack reads it. Built from the same sources, main's set drops 147 long attacks and the fixed one 136 (b7fd8700, the shipped model's data, dropped 140): training windows 8,162 to 8,173, all eleven of them attack windows; validation 703 to 704. Benign windows are unchanged.
 - **L2 training order no longer depends on which rows were dropped (a2034).** The Trainer's sampler permutes window positions, so one window more or fewer re-dealt every batch: main's data, seven windows short of the shipped model's, trained a model that scored 80% of a1813's 959 attacks lower and caught 46 fewer, while scoring the shipped model on text rendered either way changed no verdict. `train_l2_model.py` now orders each epoch's windows by sha256 of the seed, the epoch and the window's tokens (`StableOrder`), so a dropped window leaves the queue and every other keeps its place. This changes the order every future round trains in; it takes a training round to measure.
 
+### Fixed
+
+- `.sdlc/bin/sdlc` is sdlc's current bootstrap again: cosign comes from Red Hat's hardened image on registry.access.redhat.com, never ghcr.io (a2130).
+
 ## [6.35.0] - 2026-11-30
 
 ### Changed
