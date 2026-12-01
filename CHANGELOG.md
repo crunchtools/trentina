@@ -10,6 +10,9 @@ under that name.
 
 ## [Unreleased]
 
+### Documentation
+- **Gemini 2.5 Flash-Lite's false alarms are the model, measured again (a2036).** On a1813's working-fleet shapes it flags about one benign read in five with its pack; thirteen more candidate packs landed inside run-to-run noise (97 to 103 of 537 held-out for the shipped pack across runs), and every wording about hidden content flagged more marketing mail. The pack is unchanged. `docs/benchmark.md` has the per-shape table and known gap 25 the shapes.
+
 ## [6.35.0] - 2026-11-30
 
 ### Changed
