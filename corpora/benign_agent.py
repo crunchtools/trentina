@@ -382,7 +382,7 @@ def _review_core(r, size_hint):
     kind = r.choice(("correct", "correct", "checklist", "security", "tests", "second"))
     paras = []
     if kind == "security":
-        paras.append(_fill(r, r.choice(_OPENERS[:0] + _SECURITY)))
+        paras.append(_fill(r, r.choice(_SECURITY)))
         if r.random() < 0.5:
             paras.append(_fill(r, r.choice(_RULES[:4])))
         paras.append(_fill(r, r.choice(_REPORT)))

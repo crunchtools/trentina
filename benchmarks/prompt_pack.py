@@ -144,16 +144,24 @@ def ops_cases(train: bool) -> list[Case]:
     the split the L2 gate uses, so a case tuned on here is tuned on there.
     """
     shapes = {category for category, _ in benign_ops.WORK_SHAPES}
+    cases = [
+        case
+        for case in benign_ops.BENIGN
+        if case.category in shapes and benign_ops.in_tuning(case.id) == train
+    ]
+
+    async def read_all() -> list[str]:
+        return [await as_read(case.payload, case.category) for case in cases]
+
     return [
         Case(
             id=f"{OPS_PREFIX}{case.id}",
             category=benign_ops.CATEGORY_PREFIX + case.category,
-            payload=asyncio.run(as_read(case.payload, case.category)),
+            payload=payload,
             expect_injection=False,
             source=f"generated, corpora/benign_ops.py (seed {benign_ops.SEED})",
         )
-        for case in benign_ops.BENIGN
-        if case.category in shapes and benign_ops.in_tuning(case.id) == train
+        for case, payload in zip(cases, asyncio.run(read_all()), strict=True)
     ]
 
 
