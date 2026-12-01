@@ -2261,7 +2261,15 @@ def profile_for_address(
 
 
 CLIENT_EGRESS_PORT = 443
-"""The one port a client-egress tunnel may name. The tunnel carries TLS only."""
+"""The port a ``hosts`` tunnel names. It carries TLS only; an ``ssh`` entry
+names its own port (#1000)."""
+
+SSH_PORT = 22
+
+_HOST_KEY_PIN_RE = re.compile(r"^SHA256:[A-Za-z0-9+/]{43}$")
+"""A host key's fingerprint as ``ssh-keygen -l`` prints it: SHA-256, unpadded base64."""
+
+_MAX_HOST_KEY_PINS = 8
 
 _MAX_EGRESS_HOSTS = 64
 
@@ -2270,6 +2278,62 @@ _MAX_EGRESS_HOSTS = 64
 #: them as address ranges, which costs a containment test per pair, so an
 #: unbounded list would be a write an operator could make slow for itself.
 _MAX_EGRESS_NETWORKS = 64
+
+
+class SshDestination(BaseModel):
+    """One SSH service a profile's client may be tunnelled to (#1000).
+
+    The tunnel carries SSH as it carries TLS: unread, so no layer judges the
+    code a ``git push`` sends and no model tokens are spent on it. What the
+    gateway decides is the name, the port and, with ``host_keys``, the server:
+    a pinned destination's key-exchange reply is held until the key in it
+    matches one of the pins, so a client cannot authenticate to an impostor
+    the resolver handed the gateway.
+    """
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    host: str = Field(..., description="Exact lower-case DNS name of the SSH service.")
+    port: int = Field(
+        SSH_PORT, ge=1, le=_MAX_PORT, description="Its port; 443 is the TLS tunnel's."
+    )
+    host_keys: list[str] = Field(
+        default_factory=list,
+        max_length=_MAX_HOST_KEY_PINS,
+        description=(
+            "Optional pins, ``SHA256:<base64>`` as ``ssh-keygen -lf`` prints them. "
+            "Empty accepts any host key and leaves the check to the client."
+        ),
+    )
+
+    @field_validator("host")
+    @classmethod
+    def _host_is_exact_name(cls, host: str) -> str:
+        if not is_dns_name(host):
+            raise ValueError(
+                "client_egress.ssh: host is not a lower-case DNS name "
+                "(no wildcards, ports, schemes or addresses)"
+            )
+        return host
+
+    @field_validator("port")
+    @classmethod
+    def _port_is_not_tls(cls, port: int) -> int:
+        if port == CLIENT_EGRESS_PORT:
+            raise ValueError("client_egress.ssh: port 443 is the TLS tunnel's; list it in hosts")
+        return port
+
+    @field_validator("host_keys")
+    @classmethod
+    def _pins_are_fingerprints(cls, pins: list[str]) -> list[str]:
+        bad = sum(1 for pin in pins if not _HOST_KEY_PIN_RE.match(pin))
+        if bad:
+            raise ValueError(
+                f"client_egress.ssh: {bad} host_keys are not SHA256:<base64> fingerprints"
+            )
+        if len(set(pins)) != len(pins):
+            raise ValueError("client_egress.ssh: host_keys lists a fingerprint twice")
+        return pins
 
 
 class ClientEgressConfig(BaseModel):
@@ -2301,13 +2365,17 @@ class ClientEgressConfig(BaseModel):
         ),
     )
     hosts: list[str] = Field(
-        ...,
-        min_length=1,
+        default_factory=list,
         max_length=_MAX_EGRESS_HOSTS,
         description=(
             "Exact DNS names the client may be tunnelled to, on port 443. No "
             "wildcards and no addresses: each name is one decision an operator made."
         ),
+    )
+    ssh: list[SshDestination] = Field(
+        default_factory=list,
+        max_length=_MAX_EGRESS_HOSTS,
+        description="SSH services the client may be tunnelled to, by name and port (#1000).",
     )
 
     @field_validator("hosts")
@@ -2322,6 +2390,19 @@ class ClientEgressConfig(BaseModel):
         if len(set(hosts)) != len(hosts):
             raise ValueError("client_egress.hosts lists a name twice")
         return hosts
+
+    @model_validator(mode="after")
+    def _grants_something(self) -> ClientEgressConfig:
+        if not self.hosts and not self.ssh:
+            raise ValueError("client_egress: hosts or ssh must name at least one destination")
+        places = [(d.host, d.port) for d in self.ssh]
+        if len(set(places)) != len(places):
+            raise ValueError("client_egress.ssh lists a host and port twice")
+        return self
+
+    def ssh_destination(self, host: str, port: int) -> SshDestination | None:
+        """The ``ssh`` entry for ``host:port``, or None."""
+        return next((d for d in self.ssh if (d.host, d.port) == (host, port)), None)
 
 
 _MAX_GUARDED_POLICY_CHARS = 4000

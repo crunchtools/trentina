@@ -259,7 +259,8 @@ def _bind_git(asked: Binding) -> Bound | None:
 
 
 def _bind_egress(asked: Binding) -> Bound | None:
-    """The profile's ``client_egress`` hosts: where its client may tunnel."""
+    """The profile's ``client_egress`` hosts and SSH services: where its client
+    may tunnel. ``options["ssh"]`` holds each SSH grant as ``(host, port)``."""
     block = asked.profile.client_egress
     if block is None:
         return None
@@ -269,7 +270,7 @@ def _bind_egress(asked: Binding) -> Bound | None:
             origins=frozenset(),
             methods=frozenset(),
             enforcement=Mode.BLOCK,
-            options={},
+            options={"ssh": frozenset((d.host, d.port) for d in block.ssh)},
             hosts=frozenset(block.hosts),
         ),
         secret=None,
@@ -1292,10 +1293,8 @@ async def _tunnel(
     op.destination = admitted.destination
     parts = urlsplit(admitted.origin.url if isinstance(admitted.origin, AgentUrl) else "")
     host, port = parts.hostname or "", parts.port or HTTPS_PORT
-    if port not in listener.ports:
-        raise RefusedError("port")
-    if bound is None or host not in bound.grant.hosts:
-        raise RefusedError("host_not_listed")
+    if (reason := listener.refusal(bound.grant if bound else None, host, port)) is not None:
+        raise RefusedError(reason)
     if not op.take_slot(entry.slots):
         raise RefusedError("busy")
     return await _dial_stream(profile, host, port)

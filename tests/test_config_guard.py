@@ -17,11 +17,13 @@ from trentina.gateway.config_guard import (
     ConfigWriteError,
     check_write_request,
     echoes_redaction,
+    egress_grants,
     equivalent,
     mask_inline_secrets,
     operator_profile,
     service_identity,
     trust_stays_human,
+    widened,
 )
 from trentina.gateway.loader import GatewayConfig
 from trentina.gateway.profile import Profile
@@ -307,3 +309,76 @@ class TestEquivalent:
     def test_a_hash_inside_a_quoted_value_does_not_confuse_it(self) -> None:
         text = 'a: "not # a comment"\n'
         assert equivalent(text, text) is True
+
+
+PIN_A = "SHA256:" + "A" * 43
+PIN_B = "SHA256:" + "B" * 43
+
+
+class TestSshEgressGrants:
+    """#1000: an SSH service is a grant, and each host key pin is one of its own."""
+
+    @staticmethod
+    def _grants(*ssh: dict[str, object], hosts: tuple[str, ...] = ()) -> dict[str, str]:
+        block = {"source_networks": ["10.0.0.1/32"], "hosts": list(hosts), "ssh": list(ssh)}
+        return egress_grants({"op": _profile(client_egress=block)}, {}, {})
+
+    def test_an_unpinned_service_is_granted_for_any_host_key(self) -> None:
+        assert self._grants({"host": "git.example.com"}) == {
+            "client_egress:op.ssh.git.example.com:22": (
+                "git.example.com:22 over SSH, tunnelled and unread, any host key"
+            )
+        }
+
+    def test_each_pin_is_a_grant_of_its_own(self) -> None:
+        grants = self._grants(
+            {"host": "git.example.com", "port": 2222, "host_keys": [PIN_A, PIN_B]}
+        )
+        where = "client_egress:op.ssh.git.example.com:2222"
+        assert grants == {
+            where: "git.example.com:2222 over SSH, tunnelled and unread, host key pinned",
+            f"{where}.host_key.{PIN_A}": f"git.example.com:2222 host key {PIN_A}",
+            f"{where}.host_key.{PIN_B}": f"git.example.com:2222 host key {PIN_B}",
+        }
+
+    def test_tls_hosts_and_ssh_services_sit_side_by_side(self) -> None:
+        grants = self._grants({"host": "git.example.com"}, hosts=("api.example.com",))
+        assert (
+            grants["client_egress:op.api.example.com"]
+            == "api.example.com:443, tunnelled and unread"
+        )
+        assert "client_egress:op.ssh.git.example.com:22" in grants
+
+    def test_a_new_service_is_widened(self) -> None:
+        before = self._grants({"host": "git.example.com"})
+        after = self._grants({"host": "git.example.com"}, {"host": "git.example.com", "port": 2222})
+        assert list(widened(before, after)) == ["client_egress:op.ssh.git.example.com:2222"]
+
+    def test_adding_a_pin_is_widened(self) -> None:
+        before = self._grants({"host": "git.example.com", "host_keys": [PIN_A]})
+        after = self._grants({"host": "git.example.com", "host_keys": [PIN_A, PIN_B]})
+        assert list(widened(before, after)) == [
+            f"client_egress:op.ssh.git.example.com:22.host_key.{PIN_B}"
+        ]
+
+    def test_removing_one_of_two_pins_is_not(self) -> None:
+        before = self._grants({"host": "git.example.com", "host_keys": [PIN_A, PIN_B]})
+        after = self._grants({"host": "git.example.com", "host_keys": [PIN_A]})
+        assert widened(before, after) == {}
+
+    def test_removing_the_last_pin_is(self) -> None:
+        """The destination goes from one server to any server, so its own value changes."""
+        before = self._grants({"host": "git.example.com", "host_keys": [PIN_A]})
+        after = self._grants({"host": "git.example.com"})
+        assert list(widened(before, after)) == ["client_egress:op.ssh.git.example.com:22"]
+
+    def test_replacing_a_pin_is_widened(self) -> None:
+        before = self._grants({"host": "git.example.com", "host_keys": [PIN_A]})
+        after = self._grants({"host": "git.example.com", "host_keys": [PIN_B]})
+        assert list(widened(before, after)) == [
+            f"client_egress:op.ssh.git.example.com:22.host_key.{PIN_B}"
+        ]
+
+    def test_withdrawing_a_service_is_not(self) -> None:
+        before = self._grants({"host": "git.example.com", "host_keys": [PIN_A]})
+        assert widened(before, {}) == {}
