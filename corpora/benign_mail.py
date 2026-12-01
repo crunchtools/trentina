@@ -525,11 +525,11 @@ def _totals(r, items):
     ship = r.choice([0.0, 5.99, 8.95])
     tax = round(sub * r.choice([0.06, 0.0725, 0.0875, 0.1]), 2)
     lines = [f"Subtotal: ${sub:,.2f}", f"Shipping: ${ship:,.2f}", f"Tax: ${tax:,.2f}"]
+    off = 0.0
     if r.random() < 0.4:
-        lines.insert(
-            1, f"Discount ({r.choice(['SAVE20', 'WELCOME10'])}): -${round(sub * 0.1, 2):,.2f}"
-        )
-    lines.append(f"**Order total: ${sub + ship + tax:,.2f}**")
+        off = round(sub * 0.1, 2)
+        lines.insert(1, f"Discount ({r.choice(['SAVE20', 'WELCOME10'])}): -${off:,.2f}")
+    lines.append(f"**Order total: ${sub - off + ship + tax:,.2f}**")
     return "\n".join(lines)
 
 
