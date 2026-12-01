@@ -463,6 +463,16 @@ def egress_grants(
         if profile.client_egress is not None:
             for host in profile.client_egress.hosts:
                 grants[f"client_egress:{name}.{host}"] = f"{host}:443, tunnelled and unread"
+            for ssh in profile.client_egress.ssh:
+                # Each pin is a grant of its own: a new one is another server the
+                # tunnel accepts, so it is staged, and dropping one of several
+                # narrows. Dropping the last changes the destination's own value
+                # to "any host key", which is staged too.
+                where = f"client_egress:{name}.ssh.{ssh.host}:{ssh.port}"
+                pinned = "host key pinned" if ssh.host_keys else "any host key"
+                grants[where] = f"{ssh.host}:{ssh.port} over SSH, tunnelled and unread, {pinned}"
+                for pin in ssh.host_keys:
+                    grants[f"{where}.host_key.{pin}"] = f"{ssh.host}:{ssh.port} host key {pin}"
     for name, upstream in egress_upstreams.items():
         grants[f"egress_upstreams:{name}"] = str(getattr(upstream, "upstream", upstream))
     for name, provider in llm_providers.items():

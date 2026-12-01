@@ -62,11 +62,11 @@ against the list before this is asked, and the caller dials the addresses that
 were checked. A refusal is never kept."""
 
 #: In-flight checks, shared by every caller of a name that starts while one runs.
-_checking: dict[tuple[str, str], asyncio.Task[ResolvedTarget]] = {}
+_checking: dict[tuple[str, str, int], asyncio.Task[ResolvedTarget]] = {}
 #: Finished checks, kept for ``CHECKED_TTL``. Nothing sweeps it: a key is a name
 #: some profile lists, so there are at most a bounded set per profile, and a
 #: stale answer is replaced when its name is next asked for.
-_checked: dict[tuple[str, str], tuple[float, ResolvedTarget]] = {}
+_checked: dict[tuple[str, str, int], tuple[float, ResolvedTarget]] = {}
 
 
 def forget_checked() -> None:
@@ -76,7 +76,7 @@ def forget_checked() -> None:
     _checked.clear()
 
 
-def _settle(key: tuple[str, str], task: asyncio.Task[ResolvedTarget]) -> None:
+def _settle(key: tuple[str, str, int], task: asyncio.Task[ResolvedTarget]) -> None:
     """Keep a finished check's answer for ``CHECKED_TTL``; drop a refusal."""
     _checking.pop(key, None)
     # Read here so a check nobody waited out is not reported as unretrieved.
@@ -86,8 +86,14 @@ def _settle(key: tuple[str, str], task: asyncio.Task[ResolvedTarget]) -> None:
     _checked[key] = (time.monotonic() + CHECKED_TTL, task.result())
 
 
-async def checked_target(profile: Profile, host: str) -> ResolvedTarget:
-    """``host``'s checked addresses, from one lookup per burst (#449).
+async def checked_target(
+    profile: Profile, host: str, port: int = CLIENT_EGRESS_PORT
+) -> ResolvedTarget:
+    """``host``'s checked addresses on ``port``, from one lookup per burst (#449).
+
+    ``port`` is one the operator granted for ``host``; it is checked as such
+    (``check_url``'s ``operator_port``), so a private name reaches only the
+    ports its private-names entry lists (a1063, #1000).
 
     Calls to one name that start together share the check in flight, and ones
     that start within ``CHECKED_TTL`` of it share its answer. The check is
@@ -99,14 +105,14 @@ async def checked_target(profile: Profile, host: str) -> ResolvedTarget:
     Raises:
         EgressRefusedError: the egress guard refused the name.
     """
-    key = (profile.name, host)
+    key = (profile.name, host, port)
     held = _checked.get(key)
     if held is not None and time.monotonic() < held[0]:
         return held[1]
     task = _checking.get(key)
     if task is None:
         with profile_context(profile):
-            task = asyncio.create_task(check_url(f"https://{host}:{CLIENT_EGRESS_PORT}"))
+            task = asyncio.create_task(check_url(f"https://{host}:{port}", operator_port=True))
         _checking[key] = task
         task.add_done_callback(partial(_settle, key))
     return await asyncio.shield(task)

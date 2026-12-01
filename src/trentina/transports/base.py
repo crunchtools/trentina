@@ -630,7 +630,7 @@ class Listener(ABC):
     The spine reads the request head (up to ``head_limit`` bytes, within
     ``head_timeout`` seconds), and ``admit`` names the agent's destination from
     it. The spine holds that to the grant's ``hosts`` and this listener's
-    ``ports``, takes a slot and dials the checked addresses in turn. ``relay``
+    ``ports`` (``refusal``), takes a slot and dials the checked addresses in turn. ``relay``
     then owns the stream: its opening answer, any check on what the client
     sends first, and the copying; a refusal from it closes the stream with no
     answer, since one has been given. ``respond`` is the answer to a refusal
@@ -646,6 +646,18 @@ class Listener(ABC):
     head_timeout: float
     slots: int = 64
     api_version: int = 1
+
+    def refusal(self, grant: Grant | None, host: str, port: int) -> str | None:
+        """Why ``grant`` does not reach ``host:port`` here, or None if it does.
+
+        The spine's rule: a port in ``ports`` and a name in the grant's
+        ``hosts``. A listener whose grant names ports of its own widens it.
+        """
+        if port not in self.ports:
+            return "port"
+        if grant is None or host not in grant.hosts:
+            return "host_not_listed"
+        return None
 
     @abstractmethod
     def admit(self, head: bytes) -> Admitted:

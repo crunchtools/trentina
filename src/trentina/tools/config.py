@@ -734,7 +734,8 @@ def _egress_facts(added: dict[str, str]) -> dict[str, str]:
         naming="an egress grant",
         meaning=(
             "Each is a route out of this gateway's network isolation. No layer reads what "
-            "crosses a CONNECT tunnel, so a client_egress host is an UNREAD channel out."
+            "crosses a CONNECT tunnel, so a client_egress host or SSH service is an UNREAD "
+            "channel out."
         ),
     )
     if any(where.startswith("llm_providers:") for where in added):

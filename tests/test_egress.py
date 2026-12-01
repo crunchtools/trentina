@@ -534,6 +534,40 @@ class TestPrivateNames:
         self._names(monkeypatch, "lab:*")
         assert (await _refusal("http://other.example:8020/")).reason == "port"
 
+    async def test_an_operator_port_lifts_the_port_rule_for_a_global_answer(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An SSH grant names its port (#1000); a public forge answers on 22."""
+        monkeypatch.setattr(egress, "_lookup", lambda _h, _p: ["93.184.216.34"])
+        target = await egress.check_url("https://forge.example:22", operator_port=True)
+        assert target.port == 22
+        with pytest.raises(EgressRefusedError) as exc:
+            await egress.check_url("https://forge.example:22")
+        assert exc.value.reason == "port"
+
+    @pytest.mark.parametrize("entry", ["lab:22", "lab:*"])
+    async def test_an_operator_port_answers_privately_where_the_entry_names_it(
+        self, monkeypatch: pytest.MonkeyPatch, entry: str
+    ) -> None:
+        monkeypatch.setenv("TRENTINA_FETCH_PRIVATE_NAMES", entry)
+        config_mod._config = None
+        monkeypatch.setattr(egress, "_lookup", lambda _h, _p: ["10.0.0.9"])
+        target = await egress.check_url("https://lab:22", operator_port=True)
+        assert target.addresses == ("10.0.0.9",)
+
+    @pytest.mark.parametrize("entry", ["lab", "lab:5432"])
+    async def test_an_operator_port_is_no_licence_for_a_private_answer(
+        self, monkeypatch: pytest.MonkeyPatch, entry: str
+    ) -> None:
+        """a1063 through an SSH grant: the grant is not a licence for the
+        private host's other services."""
+        monkeypatch.setenv("TRENTINA_FETCH_PRIVATE_NAMES", entry)
+        config_mod._config = None
+        monkeypatch.setattr(egress, "_lookup", lambda _h, _p: ["10.0.0.9"])
+        with pytest.raises(EgressRefusedError) as exc:
+            await egress.check_url("https://lab:22", operator_port=True)
+        assert exc.value.reason == "non_global_address"
+
     def test_entries_parse(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:

@@ -104,6 +104,9 @@ for _case in (
 ):
     DELTAS[_case] = _first_row(tool="POST")
 DELTAS["llm-no-key"] = _first_row(tool="POST", error_message="no_key")
+# #1000: a CONNECT row names the port the client asked for, where it used to say
+# 443 whatever that was. The refusal itself ("port") is unchanged.
+DELTAS["connect-port"] = _first_row(destination="api.example.com:8443")
 
 
 def _busy_reads_no_body(record: dict[str, Any]) -> dict[str, Any]:

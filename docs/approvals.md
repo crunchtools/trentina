@@ -40,7 +40,7 @@ gives an agent a route off your network, and one lets a key leave in a tool call
 Opening a way out has the widest blast radius, which is easy to get
 backwards. A gateway you trust has at least *scanned* the answer it hands you.
 A tunnel out has no scan at all — nothing reads what crosses it, by design,
-because it is someone else's TLS.
+because it is someone else's TLS or SSH.
 
 ## What to tell your agent
 
@@ -124,8 +124,9 @@ shows — only things you can actually check:
   `flag` means that profile still detects an injection and no longer refuses
   one.
 - **Egress grant** — each destination being opened. A `client_egress` row
-  names the profile it belongs to, and there are two kinds: a host that
-  profile's client may be tunnelled to, and a network its clients may connect
+  names the profile it belongs to, and there are three kinds: a host or SSH
+  destination that profile's client may be tunnelled to, a host key pin of
+  one, and a network its clients may connect
   *from*. An `egress_upstreams` or `llm_providers` row is the whole gateway's,
   not one profile's — any profile configured to use it reaches it. An
   `llm_providers` entry also says it will not be live until the gateway
