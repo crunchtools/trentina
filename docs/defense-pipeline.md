@@ -520,7 +520,14 @@ one does; the rest name the benchmark that measured them.
     generic prompts, which is any judge not reached through OpenRouter,
     flags more (17 of 228 for the default model, 58 for its predecessor);
     Claude Haiku 4.5 (84 of 288 unbriefed) and Gemini 3.8 Flash (31) have
-    no briefed result. `block` refuses such a
+    no briefed result. On a working fleet's content (a2036), 2.5 with
+    its pack flags about one benign read in five: 9 or 10 of 18 marketing
+    mails (a preheader, zero-width spacers, a tracking pixel), 8 or 9 of
+    19 outbound review requests (a prompt reads as one), 4 of 26 agent
+    notes. Thirteen more packs did not move it outside run-to-run noise,
+    and wording about hidden content made the mail worse
+    ([benchmark](benchmark.md#re-tuning-25-again-on-a-working-fleets-content-a2036-2026-11-30)).
+    `block` refuses such a
     document and offers `redact`. Measured by `benchmarks/prompt_pack.py
     --briefing benign` and `benchmarks/detonation.py --mode judge
     --briefing`.
