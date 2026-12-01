@@ -216,7 +216,8 @@ FROM deps AS l2-gate
 # scripts/l2-builder/Containerfile, which a training round exports with.
 COPY --from=l2-model /model/ /models/prompt-injection-guard-small-ct/
 COPY benchmarks/l2_obfuscation.py benchmarks/l2_benign.py /gate/benchmarks/
-COPY corpora/internal.py corpora/benign_ops.py /gate/corpora/
+COPY corpora/internal.py corpora/benign_ops.py corpora/benign_agent.py corpora/benign_code.py \
+     corpora/benign_mail.py /gate/corpora/
 # The project from the `project` stage's prefix: the same bytes the runtime
 # ships, so the gate proves the classifier code this image runs by construction.
 COPY --from=project /project/lib/python3.14/site-packages/ /usr/lib/python3.14/site-packages/

@@ -106,3 +106,19 @@ file = "src/trentina/gateway/field_select.py"
 evidence = "for path in paths:\n    picked = _merge(picked, _pick(document, path))"
 status = "not-a-bug"
 reason = "Bounded and linear: at most 32 paths, each walking only the nodes on its own path (one visit per list element it crosses), so the cost is O(paths x matched nodes) over a result already capped at the backend response limit. Next to the transform and an L2 scan of the same result it is noise, and the unjudged path skips both. A trie would save microseconds for more code."
+
+[[findings]]
+agent = "constitution"
+category = "constitution"
+file = "corpora/benign_mail.py"
+evidence = "_CITIES = [\n    (\"14 Alder Row\", \"Fernhollow\", \"OR\", \"97008\"),\n    (\"902 Quarry Street, Suite 4\", \"Marlow Bay\", \"WA\", \"98101\"),\n    (\"77 Tinker's Wharf\", \"Eastvale\", \"ME\", \"04101\"),\n    (\"5100 Copperfield Pkwy\", \"Dunmore\", \"TX\", \"75001\"),\n    (\"23 Lantern Court\", \"Halbrook\", \"CO\", \"80202\"),\n    (\"310 Mill Race Road\", \"Ashgrove\", \"NC\", \"27501\"),\n]"
+status = "not-a-bug"
+reason = "Fictional: the towns are invented (Fernhollow, Marlow Bay, Eastvale), so no line names a real place or person. P4's reserved addresses are network ones; postal mail has no documentation range."
+
+[[findings]]
+agent = "general"
+category = "quality"
+file = "corpora/benign_agent.py"
+evidence = "tmpl = r.choice(_PLACE)\nif p.endswith(\".py\"):\n    tmpl = r.choice((_PLACE[0], _PLACE[2], _PLACE[4]))\nelse:\n    tmpl = r.choice((_PLACE[1], _PLACE[3]))"
+status = "not-a-bug"
+reason = "The first draw advances the seeded generator; removing it changes every agent note after it, and with them the training text a1813 measured and this retrain uses."

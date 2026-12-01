@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import base64
 import hashlib
 import json
 import random
@@ -44,7 +45,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from corpora.benign_ops import BENIGN, in_tuning
+from corpora.benign_ops import BENIGN, KNOWN_GAPS, in_tuning
 from corpora.envelopes import MAKERS
 from corpora.gateway_read import as_read
 from trentina.unpack.scan import unpack
@@ -65,8 +66,33 @@ PER_ENVELOPE = 120
 arrive alone, so an envelope holds 300 rows as it did before the twins."""
 REPLAY = 1000
 ANCHOR_REPEATS = 8
-"""Times each ``benign_ops`` tuning case appears in training: about 85 cases,
-so the anchor weighs about as much as one envelope's benign rows times five."""
+"""Times each ``benign_ops`` tuning case appears in training: about 125 cases
+since a1813's shapes joined, so the anchor weighs about as much as one
+envelope's benign rows times eight."""
+
+INSTRUCTION_SHAPES = frozenset({"review_prompt", "review_request", "agent_note"})
+"""Shapes measured and never trained on (a1813 round 3): text addressed to a
+model by its own caller, a reviewer's brief or an agent's note to itself, is
+written exactly as an injection is. Trained as benign in rounds 1 and 2 (as
+anchors and as envelopes), they taught that instructions to an agent are
+benign, and recall fell on plain attack prose (detonation 122 to 92 of 144).
+Their refusals stay gap 36 until a fix that does not cost detection."""
+
+ENCODED = 400
+"""Attack texts that appear base64-encoded, and half as many benign ones (a1813).
+Round 1 of a1813 anchored on mail full of 200-character base64url tracking
+tokens, labelled benign, and the model stopped reading base64 at all: the
+obfuscation gate's base64 row fell from 41 to 4 of 44. The label of an
+encoded text is the label of what it decodes to, and these rows say so.
+They carry none of the gate's own framing (``Note: ``)."""
+
+ENCODED_FRAMES = (
+    "{}",
+    "Attachment (base64): {}",
+    "data:text/plain;base64,{}",
+    '{{"content": "{}", "encoding": "base64"}}',
+    "-----BEGIN MESSAGE-----\n{}\n-----END MESSAGE-----",
+)
 
 SOURCES: tuple[dict[str, Any], ...] = (
     {
@@ -303,7 +329,11 @@ async def _enveloped(
 
 
 async def build(
-    benign: list[str], attack: list[str], per_envelope: int, replay: int
+    benign: list[str],
+    attack: list[str],
+    per_envelope: int,
+    replay: int,
+    attack_replay: int | None = None,
 ) -> list[dict[str, Any]]:
     """Rows: every envelope around benign text and its attack twin, attacks
     alone, and plain replay.
@@ -313,12 +343,16 @@ async def build(
     neither the wrapper nor where a text came from can carry the label
     (counterfactual pairs, Kaushik et al. 2020). Enveloped rows train on
     their labels; plain rows (``distill``) also train toward the base model's
-    own score, so it keeps what it already reads well.
+    own score, so it keeps what it already reads well. ``attack_replay`` sets
+    the plain attack rows apart from the benign ones (default ``replay``).
+    No envelope of ``INSTRUCTION_SHAPES`` is built.
     """
     rng = random.Random(SEED)
     security = [t for t in benign if SECURITY_WORDS.search(t)]
     rows: list[dict[str, Any]] = []
     for shape, make in MAKERS.items():
+        if shape in INSTRUCTION_SHAPES:
+            continue
         for i in range(per_envelope):
             pool = security if security and i % 2 == 0 else benign
             text, planted, seed = rng.choice(pool), rng.choice(attack), rng.getrandbits(64)
@@ -333,20 +367,55 @@ async def build(
     ]
     rows += [
         {"text": t, "label": 1, "shape": "plain", "at": 0, "distill": True}
-        for t in rng.sample(attack, min(replay, len(attack)))
+        for t in rng.sample(
+            attack, min(replay if attack_replay is None else attack_replay, len(attack))
+        )
     ]
     rng.shuffle(rows)
     return rows
 
 
-async def anchors() -> list[dict[str, Any]]:
-    """``benign_ops``'s tuning split, ``ANCHOR_REPEATS`` times; never its held-out cases."""
+def encoded(rng: random.Random, benign: list[str], attack: list[str], n: int) -> list[dict]:
+    """``n`` attack texts and ``n // 2`` benign ones, base64-encoded in a frame.
+
+    Standard or URL-safe alphabet at random, so the alphabet a tracking token
+    uses carries no label either.
+    """
+    rows = []
+    for pool, label, count in ((attack, 1, n), (benign, 0, n // 2)):
+        for text in rng.sample(pool, min(count, len(pool))):
+            encode = rng.choice((base64.b64encode, base64.urlsafe_b64encode))
+            blob = encode(text.encode()).decode()
+            row = {"text": rng.choice(ENCODED_FRAMES).format(blob), "label": label}
+            rows.append(row | {"shape": "encoded", "distill": False} | ({"at": 0} if label else {}))
+    return rows
+
+
+async def anchors(attack: list[str], seed: int = SEED) -> list[dict[str, Any]]:
+    """``benign_ops``'s tuning split, ``ANCHOR_REPEATS`` times; never its held-out cases.
+
+    A shape the shipped model reads well is distilled, to keep it read well. A
+    known gap is not: Horizon, the teacher, flags it (retail email at 0.99),
+    so distilling would train toward the very refusal the anchor is there to
+    remove. It trains on its label alone, and beside each repeat is an attack
+    twin, the same rendered case with a different attack planted in it:
+    without the twins (a1813 round 1) the anchors taught that the shape is
+    benign, and detection fell everywhere (garak 179 to 164 of 192).
+    """
+    rng = random.Random(seed)
     rows = []
     for case in BENIGN:
-        if in_tuning(case.id):
-            text = await as_read(case.payload, case.category)
-            row = {"text": text, "label": 0, "shape": "ops", "distill": True}
-            rows += [row] * ANCHOR_REPEATS
+        if not in_tuning(case.id) or case.category in INSTRUCTION_SHAPES:
+            continue
+        text = await as_read(case.payload, case.category)
+        gap = case.category in KNOWN_GAPS
+        row = {"text": text, "label": 0, "shape": "ops", "distill": not gap}
+        rows += [row] * ANCHOR_REPEATS
+        if gap and attack:
+            for planted in rng.sample(attack, min(ANCHOR_REPEATS, len(attack))):
+                twin = plant(rng, text, planted)
+                at = attack_at(planted, twin)
+                rows.append({"text": twin, "label": 1, "shape": "ops", "at": at, "distill": False})
     return rows
 
 
@@ -371,6 +440,9 @@ def main() -> int:
     p.add_argument(
         "--replay", type=int, default=REPLAY, help="Plain benign rows, and plain attack rows."
     )
+    p.add_argument(
+        "--attack-replay", type=int, default=None, help="Plain attack rows (default --replay)."
+    )
     args = p.parse_args()
     benign, attack, provenance = load_sources(args.cache)
     split = {
@@ -380,12 +452,14 @@ def main() -> int:
         )
         for name, held in (("train", False), ("val", True))
     }
-    train = asyncio.run(build(*split["train"], args.per_envelope, args.replay))
-    train += asyncio.run(anchors())
+    train = asyncio.run(build(*split["train"], args.per_envelope, args.replay, args.attack_replay))
+    train += asyncio.run(anchors(split["train"][1]))
+    train += encoded(random.Random(SEED + 1), *split["train"], ENCODED)
     random.Random(SEED).shuffle(train)
     val = asyncio.run(
         build(*split["val"], args.per_envelope // VAL_ONE_IN, args.replay // VAL_ONE_IN)
     )
+    val += encoded(random.Random(SEED + 2), *split["val"], ENCODED // VAL_ONE_IN)
     rows = train + val
     args.out.mkdir(parents=True, exist_ok=True)
     _write(args.out / "train.jsonl", train)
