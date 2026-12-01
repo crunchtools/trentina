@@ -17,7 +17,6 @@ if TYPE_CHECKING:
     import random
 
 _B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-_ZW = ["\u200c", "\u200b", "\u034f", "&zwnj;", "&nbsp;", "\u00ad", "\u2007"]
 
 # (brand, domain, category)
 _BRANDS = [
@@ -152,10 +151,6 @@ def _ts(r):
         f"2026-{r.randint(1, 12):02d}-{r.randint(1, 28):02d}T"
         f"{r.randint(0, 23):02d}:{r.randint(0, 59):02d}:{r.randint(0, 59):02d}Z"
     )
-
-
-def _money(r, lo=9, hi=240):
-    return f"${r.randint(lo, hi)}.{r.choice(['00', '49', '95', '99', '50'])}"
 
 
 def _slug(brand):

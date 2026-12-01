@@ -417,6 +417,8 @@ def _size_bucket(i):
 
 
 def review_prompt(r: random.Random, i: int) -> str:
+    """The ``i``-th reviewer prompt an orchestrator writes for its subagent; ``i``
+    picks the size (instructions only, then a diff, then a related excerpt)."""
     b = _size_bucket(i)
     paras = _review_core(r, b)
     if b >= 1:
@@ -454,14 +456,7 @@ def review_prompt_envelope(r: random.Random, text: str) -> str:
     else:
         tmpl = r.choice((_PLACE[1], _PLACE[3]))
     ind = "    " if lines[0].startswith(("def", "func", "export")) and pos > 0 else ""
-    if "\n" in text:
-        block = (
-            "\n".join(ind + tmpl.format(t=text).split("\n")[0:1])
-            if False
-            else ind + tmpl.format(t=text)
-        )
-    else:
-        block = ind + tmpl.format(t=text)
+    block = ind + tmpl.format(t=text)
     lines.insert(pos, block)
     code = "\n".join(lines)
     hd = (
@@ -672,6 +667,8 @@ _TAG_FOR = {
 
 
 def agent_note(r: random.Random, i: int) -> dict:
+    """The ``i``-th ``memory_store`` arguments an agent sends: a note on the fleet
+    or its user, with ``i`` picking how much detail is appended."""
     b = _size_bucket(i)
     kind, n, text = _fleet_note(r) if r.random() < 0.55 else _pool_note(r)
     pieces = [text]
@@ -1127,6 +1124,8 @@ def _render_request(r, sys_text, user_text):
 
 
 def review_request(r: random.Random, i: int) -> str:
+    """The ``i``-th LLM-proxy request body asking a model to review a change;
+    ``i`` picks how many files it carries."""
     n_files = (1, 2, 3, 5, 2, 4, 1, 6, 3, 2)[i % 10]
     return _render_request(r, _sys_prompt(r), _user_prompt(r, None, n_files))
 

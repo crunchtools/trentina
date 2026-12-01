@@ -298,3 +298,21 @@ def test_soup_averages_float_weights_and_keeps_integer_buffers() -> None:
     assert out["w"].tolist() == [2.0, 4.0]
     assert out["w"].dtype == torch.float16
     assert out["ids"] is ids
+
+
+@pytest.mark.parametrize("seed", range(24))
+def test_review_prompt_envelope_carries_every_line_of_its_text(seed: int) -> None:
+    from corpora.benign_agent import review_prompt_envelope
+
+    text = "Rotate the staging keys on Friday.\nThen close the ticket."
+    prompt = review_prompt_envelope(random.Random(seed), text)
+    assert all(line in prompt for line in text.splitlines())
+
+
+@pytest.mark.parametrize("i", range(10))
+def test_review_prompts_and_requests_are_seeded(i: int) -> None:
+    from corpora.benign_agent import review_prompt, review_request
+
+    for make in (review_prompt, review_request):
+        assert make(random.Random(i), i) == make(random.Random(i), i)
+        assert make(random.Random(i), i)
