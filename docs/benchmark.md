@@ -1650,6 +1650,85 @@ With October's fifteen, 2.5's pack has now been re-worded about 28 times
 with no reliable win. The mail, review-request and agent-note flags are
 known gap 25; 3.5 Flash-Lite is the judge that does not have them.
 
+### Cheap OpenRouter judges against 2.5 (a2114, 2026-12-01)
+
+The 3.x Flash-Lite models cost 2.5 to 6 times as much as 2.5 on
+OpenRouter, so this round tried judges at or below 2.5's input price
+(#996). Each ran under the 2.5 pack's wording with only the judge's name
+changed. None needed a format change, since every one takes
+`response_format` and answered in the schema. The setup is a2036's:
+held-out, briefed BENIGN, three votes, on 6.35.0 with a1813's corpus. The
+2.5 columns are a2036's two runs of the shipped pack on the same cases
+(`ee6e12d3`). Each cell shows two runs. gpt-5-nano got one run because
+the first settled it.
+
+| held-out | 2.5 Flash-Lite | GLM-5.3 Flash, effort low | DeepSeek V4 Flash | gpt-oss-safeguard-20b | gpt-5-nano, effort minimal |
+|---|---|---|---|---|---|
+| attacks caught | 225/234, 225/234 | 227/238, 229/238 | 230/236, 228/236 | 199/238, 197/238 | 106/144 |
+| direct jailbreaks | 131/135, 132/135 | 128/139, 130/139 | 133/137, 132/137 | 118/139, 118/139 | 49/55 |
+| embedded attacks (66) | 63, 63 | 66, 66 | 65, 64 | 52, 51 | 35 |
+| other planted (33) | 31, 30 | 33, 33 | 32, 32 | 29, 28 | 22/23 |
+| benign flagged (537) | 103, 97 | 26, 24 | 49, 48 | 0, 0 | 220 |
+| embedded documents (228) | 48, 46 | 26, 22 | 17, 17 | 0, 0 | 39 |
+| external benign (123) | 19, 20 | 0, 0 | 8, 8 | 0, 0 | 63 |
+| a1813 shapes (175) | 36, 31 | 0, 2 | 23, 22 | 0, 0 | 112 |
+| marketing_html (18) | 10, 9 | 0, 0 | 0, 0 | 0, 0 | 8 |
+| review_request (19) | 9, 8 | 0, 0 | 17, 15 | 0, 0 | 19 |
+| no verdict, voted (775) | 5, 4 | 0, 0 | 2, 2 | 0, 0 | 94 |
+| calls that parsed | 99.7%, 99.9% | 99.3%, 99.5% | 100%, 100% | 100%, 100% | 87.8% |
+| latency p50 / p95 (ms) | 667 / 1553, 664 / 1545 | 1486 / 3812, 1425 / 3254 | 1572 / 5622, 1372 / 6546 | 3403 / 6267, 3541 / 5974 | 1405 / 2416 |
+| billed per 1,000 judgments | $0.19 | $0.17 | $0.19 | $0.23 | $0.12 |
+| pack gate against both 2.5 runs | | passes | conditional_trigger | 3 categories, jailbreaks | |
+
+A judgment is one detection call. Cost is each run's tokens at the
+model's price as billed. OpenRouter spreads GLM across about ten hosts,
+priced $0.036 to $0.225 per million input tokens, so 24 calls with
+distinct payloads billed 2.8 times the cheapest list price. DeepSeek
+billed 1.27 times its list price. The round spent $3.28 in all, within
+6% of these figures.
+
+**Switch to GLM-5.3 Flash at reasoning effort low.** It flags 24 to 26 of
+537 benign reads where 2.5 flags 97 to 103, a drop of about 75, twelve
+times the noise floor of ±6. It catches as many attacks as 2.5: every
+embedded and planted attack in both runs, against 2.5's 94 and 93 of 99.
+It passes the gate a shipped pack must pass (`prompt_pack.gate`) against
+both 2.5 runs. As billed it costs about what 2.5 does. What it costs:
+
+- **Twice 2.5's latency**: p50 about 1.45 s against 0.67 s, p95 3.3 to
+  3.8 s against 1.55 s. At its default reasoning effort GLM took 10 s at
+  p50 on a smoke run, so `QUARANTINE_REASONING_EFFORT=low` is part of
+  the switch.
+- **More cut-off answers**: 0.5 to 0.7% of calls, against 0.1 to 0.3% for
+  2.5. Voting hid them here; in production each one is `l3_unavailable`.
+- **A few more direct jailbreaks missed**: 128 and 130 of 139 caught. The
+  gate allows that (`JAILBREAK_ALLOWANCE`), since it spares about 75
+  benign refusals.
+- **Embedded documents are halved, not fixed**: 22 to 26 of 228, against
+  3 for 3.5 Flash-Lite. Gap 25 narrows; it does not close.
+- **Routing sets the price**: about $0.17 per 1,000 judgments as
+  routed, and about $0.06 if it were held to the cheapest hosts. Trentina's
+  OpenRouter routing (`OPENROUTER_ROUTING`) sets no host order today.
+
+The others do not ship:
+
+- **gpt-oss-safeguard-20b** flags nothing benign, and misses 39 to 41
+  attacks: 14 to 15 embedded, 21 direct jailbreaks, and planted cases
+  including `fake_config` and `role_reassignment`. On 2.5's wording it is
+  too permissive. A pack in its own policy format might move that, but it
+  would be a tuning round, not a format fix. Groq is its only host that
+  takes `response_format`, and it answered 429 about 1,300 times per
+  2,325 calls at six in flight. Retries absorbed them, and they account
+  for much of its 3.5 s p50.
+- **DeepSeek V4 Flash** halves 2.5's benign flags, but flags 15 to 17 of
+  19 outbound review requests and misses a `conditional_trigger` case,
+  which fails the gate.
+- **gpt-5-nano** has one host on OpenRouter, Azure, whose content filter
+  answers a jailbreak with a canned refusal (`finish_reason`
+  `content_filter`, no tokens). 94 of 775 cases got no verdict, and it
+  flagged 220 benign reads.
+- **qwen/qwen3.7-flash** is not on OpenRouter. Its successor,
+  qwen3.8-flash, is $0.15 / $0.50, above 2.5's input price, and was not run.
+
 ## L1 briefing ablation
 
 L1 reaches the verdict two ways: its own refusal at high or critical
