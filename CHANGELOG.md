@@ -10,6 +10,9 @@ under that name.
 
 ## [Unreleased]
 
+### Added
+- **L2 training can average several runs into one model (a2117).** One training run is one draw: a2034's retrain, with the recipe unchanged, caught 46 fewer of a1813's 959 attacks than the shipped model. `train_l2_model.py --seeds N` trains N runs on the same windows, each seeded and ordered apart, writes each to `seed-<n>` for measuring the spread, and ships their uniform weight average; `--keep final` keeps each run's last weights rather than the checkpoint a four-point validation loss picked. `runpod_train.py run` passes options after `--` through to it. The defaults, one run and the best checkpoint, train as before.
+
 ### Documentation
 - **Gemini 2.5 Flash-Lite's false alarms are the model, measured again (a2036).** On a1813's working-fleet shapes it flags about one benign read in five with its pack; thirteen more candidate packs landed inside run-to-run noise (97 to 103 of 537 held-out for the shipped pack across runs), and every wording about hidden content flagged more marketing mail. The pack is unchanged. `docs/benchmark.md` has the per-shape table and known gap 25 the shapes.
 

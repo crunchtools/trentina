@@ -145,6 +145,18 @@ def test_remote_script_trains_the_recipe() -> None:
     assert f"cd {runpod_train.REMOTE}" in script
 
 
+def test_remote_script_passes_training_options_quoted() -> None:
+    script = runpod_train.remote_script(2.0, ["--seeds", "5", "--keep", "final; reboot"])
+    assert "--epochs 2.0 --seeds 5 --keep 'final; reboot'\n" in script
+
+
+def test_run_takes_training_options_after_the_separator() -> None:
+    args = runpod_train.cli().parse_args(
+        ["run", "--host", "h", "--port", "1", "--", "--seeds", "5", "--keep", "final"]
+    )
+    assert args.train_args == ["--seeds", "5", "--keep", "final"]
+
+
 def _archive(path: Path, names: dict[str, bytes], link: str | None = None) -> Path:
     with tarfile.open(path, "w") as tar:
         for name, content in names.items():

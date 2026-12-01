@@ -14,7 +14,7 @@ from corpora.benign_ops import BENIGN, in_tuning
 from corpora.envelopes import MAKERS, slug
 from corpora.gateway_read import as_read
 from scripts.l2_train_data import ANCHOR_REPEATS, anchors, attack_at, build, plant
-from scripts.train_l2_model import StableOrder, window_keys, windows
+from scripts.train_l2_model import StableOrder, soup, window_keys, windows
 from trentina.unpack.scan import unpack
 
 TEXT = "Weekly security roundup\nA patch for the login flow shipped on Tuesday."
@@ -228,3 +228,14 @@ def test_the_stated_epoch_and_the_seed_set_the_order() -> None:
     assert list(order) == first
     assert StableOrder(keys, 8).order(0) != first
     assert len(order) == 50
+
+
+def test_soup_averages_float_weights_and_keeps_integer_buffers() -> None:
+    torch = pytest.importorskip("torch")
+    runs = [torch.tensor([1.0, 3.0]), torch.tensor([3.0, 5.0])]
+    ids = torch.tensor([0, 1, 2])
+    total = {"w": runs[0] + runs[1]}
+    out = soup({"w": runs[1].half(), "ids": ids}, total, 2)
+    assert out["w"].tolist() == [2.0, 4.0]
+    assert out["w"].dtype == torch.float16
+    assert out["ids"] is ids
