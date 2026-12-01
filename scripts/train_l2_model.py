@@ -29,6 +29,7 @@ provenance, hyperparameters, the blend, and the validation loss and accuracy.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import shutil
 import sys
@@ -110,6 +111,53 @@ def windows(
             begin = max(0, min(first - GUARD_TOKENS, len(ids) - content))
             out.append(example(ids[begin : begin + content], injection, distill))
     return out
+
+
+def window_keys(examples: list[dict]) -> list[str]:
+    """A key per window that names it by its tokens, not its place in the list:
+    the sha256 of its ids, with the count of earlier identical windows (the
+    anchors repeat) so every key is distinct."""
+    seen: dict[str, int] = {}
+    keys = []
+    for e in examples:
+        digest = hashlib.sha256(json.dumps(e["input_ids"]).encode()).hexdigest()
+        seen[digest] = seen.get(digest, -1) + 1
+        keys.append(f"{digest}:{seen[digest]}")
+    return keys
+
+
+class StableOrder:
+    """The training sampler: each epoch, windows in the order of a keyed hash of
+    ``window_keys``, never a permutation of their positions.
+
+    The Trainer's own sampler draws a permutation of ``range(len(windows))``, so
+    one window more or fewer reorders every batch: a row the data builder newly
+    drops re-deals the whole run, and the trained model moves as if reseeded
+    (a2034: 7 fewer windows, every attack set lower). Here a dropped window only
+    leaves the queue; every other keeps its place relative to the rest.
+    """
+
+    def __init__(self, keys: list[str], seed: int) -> None:
+        self.keys, self.seed, self.epoch = keys, seed, 0
+
+    def set_epoch(self, epoch: int) -> None:
+        """The Trainer calls this before every epoch (``epoch_dataloader.set_epoch``
+        on 4.57.6, which accelerate's ``DataLoaderShard`` forwards here), so the
+        epoch is stated, never counted from how often the order was read."""
+        self.epoch = epoch
+
+    def order(self, epoch: int) -> list[int]:
+        salt = f"{self.seed}:{epoch}:"
+        return sorted(
+            range(len(self.keys)),
+            key=lambda i: hashlib.sha256((salt + self.keys[i]).encode()).digest(),
+        )
+
+    def __iter__(self) -> Any:
+        return iter(self.order(self.epoch))
+
+    def __len__(self) -> int:
+        return len(self.keys)
 
 
 def teach(model: Any, collate: Any, examples: list[dict], injection: int) -> int:
@@ -247,9 +295,13 @@ def main() -> int:
     for e in (*train, *val):
         del e["distill"]
     model.get_input_embeddings().weight.requires_grad_(False)
+    order = StableOrder(window_keys(train), SEED)
 
     class DistillTrainer(Trainer):
         """Cross-entropy on the label, mixed with cross-entropy on ``soft``."""
+
+        def _get_train_sampler(self, *_: Any, **__: Any) -> StableOrder:
+            return order
 
         def compute_loss(
             self,

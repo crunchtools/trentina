@@ -213,10 +213,15 @@ def test_a_dropped_window_leaves_every_other_in_its_order() -> None:
     assert short == [k for k in full if k != "w50"]
 
 
-def test_each_epoch_is_its_own_order_and_the_seed_sets_it() -> None:
+def test_the_stated_epoch_and_the_seed_set_the_order() -> None:
+    """The Trainer states each epoch (set_epoch); reading the order again never
+    moves it on."""
     keys = [f"w{i}" for i in range(50)]
     order = StableOrder(keys, 7)
-    first, second = list(order), list(order)
+    first = list(order)
+    assert list(order) == first
+    order.set_epoch(1)
+    second = list(order)
     assert sorted(first) == sorted(second) == list(range(50))
     assert first != second
     order.set_epoch(0)
