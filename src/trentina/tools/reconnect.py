@@ -10,6 +10,10 @@ recovery state that a backend restart leaves stale:
    breaker success/failure.
 3. Invalidate the aggregates that omitted the backend while it failed: the
    caller's own for an agent, every one holding the URL for the operator.
+4. Tell those profiles' live sessions (``tools/list_changed``). A client caches
+   its tool list until told, and step 1 fires no breaker transition, so a
+   client that re-listed while the backend was down kept a list without its
+   tools until it reconnected (a2159).
 
 This lets an operator recover one backend without restarting the whole gateway.
 
@@ -46,6 +50,7 @@ from ..gateway.scope import (
     require_caller,
     resolve_backend,
 )
+from ..gateway.sessions import session_registry
 from ..logsafe import exc_kind
 
 if TYPE_CHECKING:
@@ -164,12 +169,19 @@ async def _reset_one(
         invalidate_profile_cache_for_backend(url)
     else:
         invalidate_profile_cache(scope.label)
+    # After the invalidation, so the re-list each client makes on hearing this
+    # builds a fresh aggregate rather than reading the one that omitted it.
+    # An agent hears its own count; the operator, each profile's.
+    notified = {
+        owner.name: await session_registry.broadcast_tools_changed(owner.name) for owner in holders
+    }
     visible = tools if scope.is_operator else filter_tools(tools, cfg)
     return {
         **base,
         "reconnected": True,
         "tool_count": len(visible),
         "circuit": breaker.get_state(url).value,
+        "sessions_notified": notified if scope.is_operator else notified[scope.label],
     }
 
 

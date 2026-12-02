@@ -34,6 +34,7 @@ from trentina.gateway.loader import (
     register_active_config,
 )
 from trentina.gateway.profile import AuthConfig, Backend, Profile
+from trentina.gateway.sessions import session_registry
 from trentina.tools.reconnect import _safe_endpoint, reconnect_backend
 
 POSTIZ_URL = "http://mcp-postiz:5000/api/mcp/token-a"
@@ -60,6 +61,18 @@ def _clear_profiles() -> Iterator[None]:
     """Reset the profile registry around each test (conftest does not)."""
     yield
     _unset_profiles()
+    session_registry.reset()
+
+
+def _listening(profile_name: str) -> Any:
+    """A live session of ``profile_name`` with its SSE queue subscribed."""
+    return session_registry.subscribe(session_registry.create_session(profile_name))
+
+
+def _heard_list_changed(queue: Any) -> bool:
+    return not queue.empty() and queue.get_nowait()["method"] == (
+        "notifications/tools/list_changed"
+    )
 
 
 @pytest.mark.parametrize(
@@ -226,6 +239,48 @@ class TestReconnectBackend:
 
         assert "agent2" not in _profile_tools_cache
 
+    async def test_reconnect_tells_every_holders_sessions_to_relist(self) -> None:
+        """A restart left clients holding a list cut while the circuit was open.
+        Resetting the circuit fires no transition, so without this they kept
+        it until they reconnected (a2159)."""
+        set_profiles(
+            {
+                "agent2": _profile("agent2", {"postiz": Backend(url=POSTIZ_URL)}),
+                "agent3": _profile("agent3", {"postiz": Backend(url=POSTIZ_URL)}),
+                "agent4": _profile("agent4", {"wiki": Backend(url="http://wiki:1/mcp")}),
+            }
+        )
+        for _ in range(3):
+            breaker.record_failure(POSTIZ_URL)
+        two, three, four = _listening("agent2"), _listening("agent3"), _listening("agent4")
+        while not two.empty():
+            two.get_nowait()
+
+        async def ok(_url: str, _headers: Any, *_: Any, **__: Any) -> ListToolsResult:
+            return _tools_result(["integrationList"])
+
+        with patch("trentina.gateway.backend._do_list_tools", side_effect=ok):
+            result = await reconnect_backend("postiz")
+
+        assert result["targets"][0]["sessions_notified"] == {"agent2": 1, "agent3": 1}
+        assert _heard_list_changed(two)
+        assert _heard_list_changed(three)
+        assert four.empty()
+
+    async def test_a_failed_reconnect_tells_nobody(self) -> None:
+        """Nothing changed, so there is nothing for a client to re-read."""
+        set_profiles({"agent2": _profile("agent2", {"postiz": Backend(url=POSTIZ_URL)})})
+        queue = _listening("agent2")
+
+        async def boom(_url: str, _headers: Any, *_: Any, **__: Any) -> Any:
+            raise ConnectionRefusedError("still down")
+
+        with patch("trentina.gateway.backend._do_list_tools", side_effect=boom):
+            result = await reconnect_backend("postiz")
+
+        assert "sessions_notified" not in result["targets"][0]
+        assert queue.empty()
+
     async def test_gateway_not_initialized(self) -> None:
         """With no profiles loaded, reconnect reports the gateway is down."""
         _unset_profiles()
@@ -288,6 +343,27 @@ class TestAgentScope:
 
         assert result["targets"][0]["tool_count"] == 1
         assert "profiles" not in result["targets"][0]
+
+    async def test_an_agent_reconnect_tells_only_its_own_sessions(self, tmp_path: Any) -> None:
+        """The circuit heals for everyone on the URL; the rebuild and the
+        notice are the caller's own, and its count says nothing of others."""
+        agent2 = _profile("agent2", {"postiz": Backend(url=POSTIZ_URL)})
+        agent3 = _profile("agent3", {"postiz": Backend(url=POSTIZ_URL)})
+        self._live({"agent2": agent2, "agent3": agent3}, tmp_path)
+        mine, theirs = _listening("agent3"), _listening("agent2")
+
+        async def ok(_url: str, _headers: Any, *_: Any, **__: Any) -> ListToolsResult:
+            return _tools_result(["integrationList"])
+
+        with (
+            profile_context(agent3),
+            patch("trentina.gateway.backend._do_list_tools", side_effect=ok),
+        ):
+            result = await reconnect_backend("postiz")
+
+        assert result["targets"][0]["sessions_notified"] == 1
+        assert _heard_list_changed(mine)
+        assert theirs.empty()
 
     async def test_no_bound_caller_on_a_live_gateway_is_refused(self, tmp_path: Any) -> None:
         agent2 = _profile("agent2", {"postiz": Backend(url=POSTIZ_URL)})

@@ -10,6 +10,9 @@ under that name.
 
 ## [Unreleased]
 
+### Fixed
+- **`reconnect_backend` tells connected clients to re-read their tools (a2159).** A client caches its tool list until told it changed. While a restarting backend's circuit was open, clients re-listed and got a list without its tools; `reconnect_backend` then reset the circuit by dropping it, which fires no state change, so nothing told them it was back, and they went without those tools (mcp-github's `get_failed_job_logs`, for one) until they reconnected. A successful reconnect now pushes `tools/list_changed` to the live sessions of every profile it rebuilt: the caller's own for an agent, every profile holding the URL for the operator. Each target reports `sessions_notified`. A failed reconnect tells nobody. `reload_profiles` still wakes only the profiles whose config moved: an unchanged profile's list cannot change, and reconnect is now what heals one cut short by a backend restart.
+
 ## [6.36.0] - 2026-12-01
 
 ### Added
