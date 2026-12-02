@@ -153,6 +153,21 @@ class CircuitBreaker:
         """Return the current state for *url* (for diagnostics/logging)."""
         return self._get(url).state
 
+    def close(self, url: str, was: State) -> None:
+        """Announce that a circuit :meth:`reset` while ``was`` is closed again.
+
+        ``reset`` drops the circuit without a transition, so its listeners
+        never hear that a backend is back. ``reconnect_backend`` calls this
+        once its fresh probe succeeds, which tells every profile on the URL
+        through the same wiring that told them it went down (a2159).
+        """
+        circuit = self._get(url)
+        circuit.consecutive_failures = 0
+        circuit.probe_in_flight = False
+        circuit.state = State.CLOSED
+        if was is not State.CLOSED:
+            self._notify(url, was, State.CLOSED)
+
     def reset(self, url: str | None = None) -> None:
         """Reset one circuit or all circuits (for testing)."""
         if url is None:

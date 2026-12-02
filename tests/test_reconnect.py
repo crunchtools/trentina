@@ -13,6 +13,7 @@ does not hold.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterator
 from typing import Any
 from unittest.mock import patch
@@ -20,6 +21,7 @@ from unittest.mock import patch
 import pytest
 from mcp.types import ListToolsResult, Tool
 
+from trentina import _wire_circuit_notifications
 from trentina.gateway import compress
 from trentina.gateway.aggregate import (
     _profile_backend_urls,
@@ -67,6 +69,25 @@ def _clear_profiles() -> Iterator[None]:
 def _listening(profile_name: str) -> Any:
     """A live session of ``profile_name`` with its SSE queue subscribed."""
     return session_registry.subscribe(session_registry.create_session(profile_name))
+
+
+@pytest.fixture
+def wire_circuit() -> Iterator[Any]:
+    """The gateway's breaker → session wiring on the shared breaker, for a test
+    that needs a transition to reach sessions; unwired again after it."""
+    saved = list(breaker._on_state_change_callbacks)
+
+    def wire(profiles: dict[str, Profile]) -> None:
+        _wire_circuit_notifications(breaker, session_registry, profiles)
+
+    yield wire
+    breaker._on_state_change_callbacks[:] = saved
+
+
+async def _settle() -> None:
+    """Let the wiring's broadcast tasks run."""
+    for _ in range(5):
+        await asyncio.sleep(0)
 
 
 def _heard_list_changed(queue: Any) -> bool:
@@ -239,10 +260,37 @@ class TestReconnectBackend:
 
         assert "agent2" not in _profile_tools_cache
 
-    async def test_reconnect_tells_every_holders_sessions_to_relist(self) -> None:
+    async def test_reconnecting_an_open_circuit_tells_every_holder(self, wire_circuit: Any) -> None:
         """A restart left clients holding a list cut while the circuit was open.
         Resetting the circuit fires no transition, so without this they kept
         it until they reconnected (a2159)."""
+        profiles = {
+            "agent2": _profile("agent2", {"postiz": Backend(url=POSTIZ_URL)}),
+            "agent3": _profile("agent3", {"postiz": Backend(url=POSTIZ_URL)}),
+            "agent4": _profile("agent4", {"wiki": Backend(url="http://wiki:1/mcp")}),
+        }
+        set_profiles(profiles)
+        wire_circuit(profiles)
+        for _ in range(3):
+            breaker.record_failure(POSTIZ_URL)
+        two, three, four = _listening("agent2"), _listening("agent3"), _listening("agent4")
+
+        async def ok(_url: str, _headers: Any, *_: Any, **__: Any) -> ListToolsResult:
+            return _tools_result(["integrationList"])
+
+        with patch("trentina.gateway.backend._do_list_tools", side_effect=ok):
+            result = await reconnect_backend("postiz")
+        await _settle()
+
+        assert result["targets"][0]["circuit"] == "closed"
+        assert "sessions_notified" not in result["targets"][0]
+        assert _heard_list_changed(two)
+        assert _heard_list_changed(three)
+        assert four.empty()
+
+    async def test_reconnecting_a_closed_circuit_tells_the_rebuilt_profiles(self) -> None:
+        """No transition to announce; the profiles whose aggregates were
+        rebuilt are told directly, and the operator gets each one's count."""
         set_profiles(
             {
                 "agent2": _profile("agent2", {"postiz": Backend(url=POSTIZ_URL)}),
@@ -250,11 +298,7 @@ class TestReconnectBackend:
                 "agent4": _profile("agent4", {"wiki": Backend(url="http://wiki:1/mcp")}),
             }
         )
-        for _ in range(3):
-            breaker.record_failure(POSTIZ_URL)
         two, three, four = _listening("agent2"), _listening("agent3"), _listening("agent4")
-        while not two.empty():
-            two.get_nowait()
 
         async def ok(_url: str, _headers: Any, *_: Any, **__: Any) -> ListToolsResult:
             return _tools_result(["integrationList"])
@@ -344,9 +388,39 @@ class TestAgentScope:
         assert result["targets"][0]["tool_count"] == 1
         assert "profiles" not in result["targets"][0]
 
-    async def test_an_agent_reconnect_tells_only_its_own_sessions(self, tmp_path: Any) -> None:
-        """The circuit heals for everyone on the URL; the rebuild and the
-        notice are the caller's own, and its count says nothing of others."""
+    async def test_an_agent_reconnect_of_an_open_circuit_tells_everyone_on_it(
+        self, tmp_path: Any, wire_circuit: Any
+    ) -> None:
+        """The reset heals the circuit for every profile on the URL, and all of
+        them were told when it opened, so all of them hear it close."""
+        agent2 = _profile("agent2", {"postiz": Backend(url=POSTIZ_URL)})
+        agent3 = _profile("agent3", {"postiz": Backend(url=POSTIZ_URL)})
+        profiles = {"agent2": agent2, "agent3": agent3}
+        self._live(profiles, tmp_path)
+        wire_circuit(profiles)
+        for _ in range(3):
+            breaker.record_failure(POSTIZ_URL)
+        mine, theirs = _listening("agent3"), _listening("agent2")
+
+        async def ok(_url: str, _headers: Any, *_: Any, **__: Any) -> ListToolsResult:
+            return _tools_result(["integrationList"])
+
+        with (
+            profile_context(agent3),
+            patch("trentina.gateway.backend._do_list_tools", side_effect=ok),
+        ):
+            result = await reconnect_backend("postiz")
+        await _settle()
+
+        assert "sessions_notified" not in result["targets"][0]
+        assert _heard_list_changed(mine)
+        assert _heard_list_changed(theirs)
+
+    async def test_an_agent_reconnect_of_a_closed_circuit_tells_only_its_own(
+        self, tmp_path: Any
+    ) -> None:
+        """Nothing told the others the backend went away, and only the
+        caller's aggregate was rebuilt; its count says nothing of others."""
         agent2 = _profile("agent2", {"postiz": Backend(url=POSTIZ_URL)})
         agent3 = _profile("agent3", {"postiz": Backend(url=POSTIZ_URL)})
         self._live({"agent2": agent2, "agent3": agent3}, tmp_path)

@@ -10,10 +10,14 @@ recovery state that a backend restart leaves stale:
    breaker success/failure.
 3. Invalidate the aggregates that omitted the backend while it failed: the
    caller's own for an agent, every one holding the URL for the operator.
-4. Tell those profiles' live sessions (``tools/list_changed``). A client caches
-   its tool list until told, and step 1 fires no breaker transition, so a
-   client that re-listed while the backend was down kept a list without its
-   tools until it reconnected (a2159).
+4. Tell clients to re-list (``tools/list_changed``). A client caches its tool
+   list until told, and step 1 fires no breaker transition, so a client that
+   re-listed while the backend was down kept a list without its tools until
+   it reconnected (a2159). A circuit that was not closed is closed through
+   ``breaker.close``, whose transition tells every profile on the URL, as
+   its opening did: the reset healed it for all of them, whoever asked. One
+   that was already closed told nobody it went away, so only the profiles
+   rebuilt here are told.
 
 This lets an operator recover one backend without restarting the whole gateway.
 
@@ -39,7 +43,7 @@ from urllib.parse import urlsplit
 
 from ..gateway.aggregate import invalidate_profile_cache, invalidate_profile_cache_for_backend
 from ..gateway.backend import refresh_backend_tools
-from ..gateway.circuit import breaker
+from ..gateway.circuit import State, breaker
 from ..gateway.compress import get_profiles
 from ..gateway.decoy import served_tools
 from ..gateway.errors import BackendCallError, ScopeError
@@ -150,6 +154,7 @@ async def _reset_one(
         # probe went out unauthenticated and the secondary rejected it with an
         # opaque ExceptionGroup. Hand it an owning profile so the link re-auths.
         holder = holders[0]
+    was = breaker.get_state(url)
     breaker.reset(url)
     try:
         # Refresh in place — never evict first. Evicting before the fetch
@@ -169,17 +174,25 @@ async def _reset_one(
         invalidate_profile_cache_for_backend(url)
     else:
         invalidate_profile_cache(scope.label)
+    visible = tools if scope.is_operator else filter_tools(tools, cfg)
+    result = {
+        **base,
+        "reconnected": True,
+        "tool_count": len(visible),
+    }
+    if was is not State.CLOSED:
+        # The wiring invalidates and notifies every holder of the URL, in
+        # tasks of its own, so there is no count to report here.
+        breaker.close(url, was)
+        return {**result, "circuit": breaker.get_state(url).value}
     # After the invalidation, so the re-list each client makes on hearing this
     # builds a fresh aggregate rather than reading the one that omitted it.
     # An agent hears its own count; the operator, each profile's.
     notified = {
         owner.name: await session_registry.broadcast_tools_changed(owner.name) for owner in holders
     }
-    visible = tools if scope.is_operator else filter_tools(tools, cfg)
     return {
-        **base,
-        "reconnected": True,
-        "tool_count": len(visible),
+        **result,
         "circuit": breaker.get_state(url).value,
         "sessions_notified": notified if scope.is_operator else notified[scope.label],
     }
@@ -199,11 +212,13 @@ async def reconnect_backend(backend: str) -> dict[str, Any]:
 
     Returns:
         Status dict with an overall ``reconnected`` flag and a ``targets`` list
-        describing each URL that was reset. A target that reconnected carries
-        ``sessions_notified``, the number of live sessions sent
-        ``tools/list_changed``: an int for an agent (its own profile's), and
-        for the operator a ``{profile: count}`` mapping over every profile
-        holding the URL. A refusal carries ``error`` and
+        describing each URL that was reset. A target whose circuit was
+        already closed carries ``sessions_notified``, the number of live
+        sessions sent ``tools/list_changed``: an int for an agent (its own
+        profile's), and for the operator a ``{profile: count}`` mapping over
+        every profile holding the URL. A target whose circuit was open has
+        none: closing it tells every profile on the URL through the circuit
+        wiring, asynchronously. A refusal carries ``error`` and
         ``available`` — the caller's OWN backend names, so a typo is
         correctable — and nothing belonging to any other profile.
     """

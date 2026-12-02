@@ -138,3 +138,29 @@ class TestCircuitBreaker:
         cb.reset()
         assert cb.get_state(URL) is State.CLOSED
         assert cb.get_state(URL_B) is State.CLOSED
+
+
+def test_close_after_reset_announces_the_transition() -> None:
+    """reset() is silent; close() tells listeners the circuit is back (a2159)."""
+    cb = CircuitBreaker(failure_threshold=1, cooldown_seconds=60)
+    seen: list[tuple[State, State]] = []
+    cb.on_state_change(lambda _url, old, new: seen.append((old, new)))
+    cb.record_failure("http://b:1/mcp")
+    seen.clear()
+
+    cb.reset("http://b:1/mcp")
+    assert seen == []
+    cb.close("http://b:1/mcp", State.OPEN)
+
+    assert seen == [(State.OPEN, State.CLOSED)]
+    assert cb.get_state("http://b:1/mcp") is State.CLOSED
+
+
+def test_close_of_a_circuit_that_was_closed_is_silent() -> None:
+    cb = CircuitBreaker(failure_threshold=1, cooldown_seconds=60)
+    seen: list[tuple[State, State]] = []
+    cb.on_state_change(lambda _url, old, new: seen.append((old, new)))
+
+    cb.close("http://b:1/mcp", State.CLOSED)
+
+    assert seen == []

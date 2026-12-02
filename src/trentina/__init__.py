@@ -1361,6 +1361,8 @@ def _wire_circuit_notifications(
         should_notify = (
             (old_state is State.CLOSED and new_state is State.OPEN)
             or (old_state is State.HALF_OPEN and new_state is State.CLOSED)
+            # Only `CircuitBreaker.close`, after a reconnect healed it (a2159).
+            or (old_state is State.OPEN and new_state is State.CLOSED)
             or (old_state is State.HALF_OPEN and new_state is State.OPEN)
         )
         if not should_notify:
