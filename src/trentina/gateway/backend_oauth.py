@@ -783,16 +783,17 @@ async def _exchange(
 ) -> None:
     """Check a callback against its flow, exchange the code, store the grant."""
     profile, backend = _live_backend(flow)
+    # RFC 9207: the response names the server that issued it, which defeats
+    # a mix-up between two authorization servers this gateway talks to. An
+    # error response too (§2.4), before it is allowed to drop anything.
+    if (iss is None and flow.iss_required) or (iss is not None and iss != flow.issuer):
+        raise BackendAuthError("iss_mismatch")
     if error is not None:
         if error in _DEAD_CLIENT_ERRORS:
-            await _drop_refused_client(store, flow, backend, error)
+            await _drop_refused_client(store, flow, backend)
         raise AuthorizationRefusedError(error, error_description)
     if not code:
         raise BackendAuthError("no_code")
-    # RFC 9207: the response names the server that issued it, which defeats
-    # a mix-up between two authorization servers this gateway talks to.
-    if (iss is None and flow.iss_required) or (iss is not None and iss != flow.issuer):
-        raise BackendAuthError("iss_mismatch")
     pending = flow.pending_client
     client = pending or await _client_of(store, profile, flow.backend, backend, flow.client_id)
     if client is None:
@@ -835,13 +836,14 @@ async def _exchange(
 
 
 async def _drop_refused_client(
-    store: BackendTokenStore, flow: BackendFlow, backend: Backend, error: str
+    store: BackendTokenStore, flow: BackendFlow, backend: Backend
 ) -> None:
     """Drop the slot's client the server just refused, so the next start registers anew.
 
-    Only a registered client the flow actually used, and for ``invalid_scope``
-    only one no grant in the slot was issued to: that grant still refreshes
-    with the client it has.
+    Only a registered client the flow actually used, and only one no grant in
+    the slot was issued to: that grant still refreshes with the client it has.
+    A front-channel error is unauthenticated, so it never ends a working grant;
+    a dead registration with a grant is dropped by ``_refresh`` instead.
     """
     if flow.pending_client is not None or (backend.auth and backend.auth.client_id):
         return
@@ -850,7 +852,7 @@ async def _drop_refused_client(
         if stored is None or stored.client_id != flow.client_id:
             return
         grant = await store.get_grant(flow.profile, flow.backend, backend)
-        if error == "invalid_scope" and grant is not None and grant.client_id == stored.client_id:
+        if grant is not None and grant.client_id == stored.client_id:
             return
         await store.delete_client(flow.profile, flow.backend)
 

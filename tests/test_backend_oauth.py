@@ -371,21 +371,36 @@ class TestState:
         await start(profiles["josui"], "era", authorized_by="self")
         assert len(server.clients) == 2
 
-    @pytest.mark.parametrize(
-        ("error", "kept"), [("invalid_scope", True), ("invalid_client", False)]
-    )
-    async def test_a_refused_client_with_a_grant(
-        self, server: FakeServer, profiles: dict[str, Profile], error: str, kept: bool
+    @pytest.mark.parametrize("error", ["invalid_scope", "invalid_client"])
+    async def test_a_refused_client_with_a_grant_is_kept(
+        self, server: FakeServer, profiles: dict[str, Profile], error: str
     ) -> None:
-        # invalid_scope leaves a client its grant still refreshes with;
-        # invalid_client means the registration itself is dead.
+        # Anyone holding a live state can send this GET: it must not end a
+        # working grant. A dead registration is dropped by refresh instead.
         await login(server, profiles["josui"])
         link = await start(profiles["josui"], "era", authorized_by="self")
         state, _ = server.authorize(await authorize_url(link))
         with pytest.raises(BackendAuthError, match="authorization_denied"):
             await complete(state, None, None, error)
         era = profiles["josui"].backends["era"]
-        assert (await token_store().get_client("josui", "era", era) is not None) is kept
+        assert await token_store().get_client("josui", "era", era) is not None
+        grant = await token_store().get_grant("josui", "era", era)
+        assert grant is not None
+        refreshed = await fresh_grant(profiles["josui"], "era", stale_generation=grant.generation)
+        assert refreshed is not None
+        assert refreshed.generation == grant.generation + 1
+
+    async def test_an_error_with_the_wrong_iss_drops_nothing(
+        self, server: FakeServer, profiles: dict[str, Profile]
+    ) -> None:
+        # RFC 9207 §2.4: an error response is checked for iss too.
+        server.iss_supported = True
+        link = await start(profiles["josui"], "era", authorized_by="self")
+        state, _ = server.authorize(await authorize_url(link))
+        with pytest.raises(BackendAuthError, match="iss_mismatch"):
+            await complete(state, None, "https://evil.example", "invalid_scope")
+        era = profiles["josui"].backends["era"]
+        assert await token_store().get_client("josui", "era", era) is not None
 
     async def test_access_denied_keeps_the_client(
         self, server: FakeServer, profiles: dict[str, Profile]
