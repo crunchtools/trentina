@@ -400,6 +400,12 @@ async def reconnect_backend_tool(backend: str) -> dict[str, Any]:
     The backend must be in your own profile. An operator profile reconnects
     the name wherever it is configured.
 
+    A successful reconnect sends ``tools/list_changed`` to the live sessions
+    of each profile it rebuilt, so connected clients re-read their tools.
+    Each target's ``sessions_notified`` counts the sessions that received it:
+    an integer for your own profile, or for an operator a mapping of each
+    profile sharing the URL to its count. A failed target has no such field.
+
     Args:
         backend: Backend name to reconnect (e.g. "postiz", "slack", "jira").
     """

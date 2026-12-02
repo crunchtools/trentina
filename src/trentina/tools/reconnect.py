@@ -199,7 +199,11 @@ async def reconnect_backend(backend: str) -> dict[str, Any]:
 
     Returns:
         Status dict with an overall ``reconnected`` flag and a ``targets`` list
-        describing each URL that was reset. A refusal carries ``error`` and
+        describing each URL that was reset. A target that reconnected carries
+        ``sessions_notified``, the number of live sessions sent
+        ``tools/list_changed``: an int for an agent (its own profile's), and
+        for the operator a ``{profile: count}`` mapping over every profile
+        holding the URL. A refusal carries ``error`` and
         ``available`` — the caller's OWN backend names, so a typo is
         correctable — and nothing belonging to any other profile.
     """
