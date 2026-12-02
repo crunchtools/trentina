@@ -134,11 +134,12 @@ class TestTheFlow:
         await start(profiles["josui"], "era", authorized_by="self")
         assert len(server.clients) == 1
 
-    async def test_a_client_with_no_recorded_scopes_is_reused(
+    async def test_a_client_with_no_recorded_scopes_and_no_grant_registers_anew(
         self, server: FakeServer, profiles: dict[str, Profile]
     ) -> None:
-        # Registrations stored before #831 carry no scopes: unknown, so they
-        # are reused rather than every grant re-registering on deploy.
+        # Registrations stored before #831 carry no scopes. With no grant in the
+        # slot to keep working, reusing one only loops on invalid_scope (a2205):
+        # register anew, and store the replacement with the grant it yields.
         await start(profiles["josui"], "era", authorized_by="self")
         era = profiles["josui"].backends["era"]
         stored = await token_store().get_client("josui", "era", era)
@@ -146,8 +147,18 @@ class TestTheFlow:
         legacy = stored.model_copy(update={"scopes": None})
         await token_store().put_client("josui", "era", era, legacy)
         profiles["josui"] = profile_with_era("josui", scopes=["read", "write"])
-        await start(profiles["josui"], "era", authorized_by="self")
-        assert len(server.clients) == 1
+        link = await start(profiles["josui"], "era", authorized_by="self")
+        assert len(server.clients) == 2
+        authorize = await authorize_url(link)
+        assert parse_qs(urlsplit(authorize).query)["client_id"] == ["client-2"]
+        kept = await token_store().get_client("josui", "era", era)
+        assert kept is not None
+        assert kept.client_id == "client-1"
+        state, code = server.authorize(authorize)
+        await complete(state, code, None, None)
+        replaced = await token_store().get_client("josui", "era", era)
+        assert replaced is not None
+        assert (replaced.client_id, replaced.scopes) == ("client-2", ("read", "write"))
 
     async def test_a_grant_lands_only_in_the_startingprofile_with_era(
         self, server: FakeServer, profiles: dict[str, Profile]
@@ -334,6 +345,72 @@ class TestState:
             await complete(state, None, None, "access_denied")
         with pytest.raises(BackendAuthError, match="state_unknown"):
             await complete(state, code, None, None)
+
+    async def test_an_error_callback_carries_the_servers_words(
+        self, server: FakeServer, profiles: dict[str, Profile]
+    ) -> None:
+        link = await start(profiles["josui"], "era", authorized_by="self")
+        state, _ = server.authorize(await authorize_url(link))
+        with pytest.raises(backend_oauth.AuthorizationRefusedError) as refused:
+            await complete(state, None, None, "x" * 100, "y" * 1000)
+        assert refused.value.code == "authorization_denied"
+        assert refused.value.error == "x" * backend_oauth.MAX_ERROR_CHARS
+        assert refused.value.description == "y" * backend_oauth.MAX_ERROR_DESCRIPTION_CHARS
+
+    @pytest.mark.parametrize("error", ["invalid_scope", "invalid_client"])
+    async def test_a_refused_client_with_no_grant_is_dropped(
+        self, server: FakeServer, profiles: dict[str, Profile], error: str
+    ) -> None:
+        # So the next start registers anew by itself, with no hand cleanup (a2205).
+        link = await start(profiles["josui"], "era", authorized_by="self")
+        state, _ = server.authorize(await authorize_url(link))
+        with pytest.raises(BackendAuthError, match="authorization_denied"):
+            await complete(state, None, None, error)
+        era = profiles["josui"].backends["era"]
+        assert await token_store().get_client("josui", "era", era) is None
+        await start(profiles["josui"], "era", authorized_by="self")
+        assert len(server.clients) == 2
+
+    @pytest.mark.parametrize("error", ["invalid_scope", "invalid_client"])
+    async def test_a_refused_client_with_a_grant_is_kept(
+        self, server: FakeServer, profiles: dict[str, Profile], error: str
+    ) -> None:
+        # Anyone holding a live state can send this GET: it must not end a
+        # working grant. A dead registration is dropped by refresh instead.
+        await login(server, profiles["josui"])
+        link = await start(profiles["josui"], "era", authorized_by="self")
+        state, _ = server.authorize(await authorize_url(link))
+        with pytest.raises(BackendAuthError, match="authorization_denied"):
+            await complete(state, None, None, error)
+        era = profiles["josui"].backends["era"]
+        assert await token_store().get_client("josui", "era", era) is not None
+        grant = await token_store().get_grant("josui", "era", era)
+        assert grant is not None
+        refreshed = await fresh_grant(profiles["josui"], "era", stale_generation=grant.generation)
+        assert refreshed is not None
+        assert refreshed.generation == grant.generation + 1
+
+    async def test_an_error_with_the_wrong_iss_drops_nothing(
+        self, server: FakeServer, profiles: dict[str, Profile]
+    ) -> None:
+        # RFC 9207 §2.4: an error response is checked for iss too.
+        server.iss_supported = True
+        link = await start(profiles["josui"], "era", authorized_by="self")
+        state, _ = server.authorize(await authorize_url(link))
+        with pytest.raises(BackendAuthError, match="iss_mismatch"):
+            await complete(state, None, "https://evil.example", "invalid_scope")
+        era = profiles["josui"].backends["era"]
+        assert await token_store().get_client("josui", "era", era) is not None
+
+    async def test_access_denied_keeps_the_client(
+        self, server: FakeServer, profiles: dict[str, Profile]
+    ) -> None:
+        link = await start(profiles["josui"], "era", authorized_by="self")
+        state, _ = server.authorize(await authorize_url(link))
+        with pytest.raises(BackendAuthError, match="authorization_denied"):
+            await complete(state, None, None, "access_denied")
+        era = profiles["josui"].backends["era"]
+        assert await token_store().get_client("josui", "era", era) is not None
 
     async def test_a_moved_or_removed_backend_refuses_the_callback(
         self, server: FakeServer, profiles: dict[str, Profile]
@@ -560,6 +637,27 @@ class TestPages:
         assert reply.status_code == 303
         assert reply.headers["location"] == DONE_PATH
         assert pages.get(DONE_PATH).status_code == 200
+
+    async def test_a_server_refusal_shows_its_error_escaped(
+        self, pages: TestClient, server: FakeServer, profiles: dict[str, Profile]
+    ) -> None:
+        link = await start(profiles["josui"], "era", authorized_by="self")
+        state, _ = server.authorize(await authorize_url(link))
+        reply = pages.get(
+            CALLBACK_PATH,
+            params={
+                "state": state,
+                "error": "invalid_scope",
+                "error_description": f"<script>{CANARY}</script>" + "z" * 5000,
+            },
+        )
+        assert reply.status_code == 400
+        assert "Sign-in failed" in reply.text
+        assert "<code>invalid_scope</code>" in reply.text
+        assert f"&lt;script&gt;{CANARY}" in reply.text
+        assert "<script>" not in reply.text
+        assert "z" * backend_oauth.MAX_ERROR_DESCRIPTION_CHARS not in reply.text
+        assert "expired" not in reply.text
 
     @pytest.mark.parametrize(
         "params",
