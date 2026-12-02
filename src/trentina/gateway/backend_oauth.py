@@ -96,6 +96,12 @@ REVOKE_DEADLINE = 5.0
 REFRESH_MARGIN = timedelta(seconds=60)
 #: A query value on the public routes longer than this is refused unread.
 MAX_PARAM_CHARS = 2048
+#: How much of an authorization server's ``error`` and ``error_description``
+#: the sign-in failed page shows.
+MAX_ERROR_CHARS = 64
+MAX_ERROR_DESCRIPTION_CHARS = 300
+#: Authorize errors that mean the slot's client cannot be used as registered.
+_DEAD_CLIENT_ERRORS = frozenset({"invalid_client", "invalid_scope"})
 #: Burst and per-hour allowance, per source address, for the public pages.
 PAGE_LIMIT = (20, 60)
 _GRANT_TYPES = ["authorization_code", "refresh_token"]
@@ -123,6 +129,19 @@ class BackendAuthError(Exception):
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
+
+
+class AuthorizationRefusedError(BackendAuthError):
+    """The authorization server sent the callback ``error`` instead of a code.
+
+    ``error`` and ``description`` are the server's own words, bounded but
+    otherwise unjudged: escape them before they reach a page.
+    """
+
+    def __init__(self, error: str, description: str | None) -> None:
+        super().__init__("authorization_denied")
+        self.error = error[:MAX_ERROR_CHARS]
+        self.description = description[:MAX_ERROR_DESCRIPTION_CHARS] if description else None
 
 
 def configured_base_url() -> str | None:
@@ -428,6 +447,32 @@ async def _registered_scopes(
     return grant.scopes if grant is not None and grant.client_id == client.client_id else None
 
 
+async def _reusable(
+    store: BackendTokenStore,
+    profile: Profile,
+    name: str,
+    backend: Backend,
+    client: BackendClient,
+    disc: Discovered,
+) -> bool:
+    """Whether the slot's registered ``client`` can ask for what ``disc`` asks for."""
+    if (client.issuer, client.token_endpoint, client.revocation_endpoint) != (
+        disc.issuer,
+        disc.token_endpoint,
+        disc.revocation_endpoint,
+    ):
+        return False
+    # A client registered for fewer scopes than the backend now asks for is
+    # refused at authorize ("Client was not registered with scope", #831), so
+    # register anew. Scopes nothing records are unknown: reuse only while the
+    # slot holds a grant to keep working; with none, a replacement costs
+    # nothing, and it is stored only with the grant it yields (a2205).
+    held = await _registered_scopes(store, profile, name, backend, client)
+    if held is None:
+        return await store.get_grant(profile.grant_owner, name, backend) is not None
+    return set(disc.scopes) <= set(held)
+
+
 async def _client_for(
     store: BackendTokenStore, profile: Profile, name: str, backend: Backend, disc: Discovered
 ) -> tuple[BackendClient, bool]:
@@ -443,18 +488,8 @@ async def _client_for(
     if configured is not None:
         return configured, False
     existing = await store.get_client(profile.grant_owner, name, backend)
-    if (
-        existing is not None
-        and existing.issuer == disc.issuer
-        and existing.token_endpoint == disc.token_endpoint
-        and existing.revocation_endpoint == disc.revocation_endpoint
-    ):
-        # A client registered for fewer scopes than the backend now asks for is
-        # refused at authorize ("Client was not registered with scope", #831),
-        # so register anew. Scopes nothing records are unknown: reuse.
-        held = await _registered_scopes(store, profile, name, backend, existing)
-        if held is None or set(disc.scopes) <= set(held):
-            return existing, False
+    if existing is not None and await _reusable(store, profile, name, backend, existing, disc):
+        return existing, False
     if disc.registration_endpoint is None:
         raise BackendAuthError("needs_client_id")
     # Pick the first method the server advertises that the gateway supports,
@@ -744,11 +779,14 @@ async def _exchange(
     code: str | None,
     iss: str | None,
     error: str | None,
+    error_description: str | None,
 ) -> None:
     """Check a callback against its flow, exchange the code, store the grant."""
     profile, backend = _live_backend(flow)
     if error is not None:
-        raise BackendAuthError("authorization_denied")
+        if error in _DEAD_CLIENT_ERRORS:
+            await _drop_refused_client(store, flow, backend, error)
+        raise AuthorizationRefusedError(error, error_description)
     if not code:
         raise BackendAuthError("no_code")
     # RFC 9207: the response names the server that issued it, which defeats
@@ -796,7 +834,34 @@ async def _exchange(
         )
 
 
-async def complete(state: str, code: str | None, iss: str | None, error: str | None) -> None:
+async def _drop_refused_client(
+    store: BackendTokenStore, flow: BackendFlow, backend: Backend, error: str
+) -> None:
+    """Drop the slot's client the server just refused, so the next start registers anew.
+
+    Only a registered client the flow actually used, and for ``invalid_scope``
+    only one no grant in the slot was issued to: that grant still refreshes
+    with the client it has.
+    """
+    if flow.pending_client is not None or (backend.auth and backend.auth.client_id):
+        return
+    async with store.locked(flow.profile, flow.backend):
+        stored = await store.get_client(flow.profile, flow.backend, backend)
+        if stored is None or stored.client_id != flow.client_id:
+            return
+        grant = await store.get_grant(flow.profile, flow.backend, backend)
+        if error == "invalid_scope" and grant is not None and grant.client_id == stored.client_id:
+            return
+        await store.delete_client(flow.profile, flow.backend)
+
+
+async def complete(
+    state: str,
+    code: str | None,
+    iss: str | None,
+    error: str | None,
+    error_description: str | None = None,
+) -> None:
     """Finish the flow ``state`` names: exchange ``code`` and store the grant in its slot.
 
     The flow is spent first, whatever happens next: a state is good for one
@@ -811,7 +876,7 @@ async def complete(state: str, code: str | None, iss: str | None, error: str | N
     await store.drop_flow(flow.page_key)
     _forget_flow(flow)
     try:
-        await _exchange(store, flow, code, iss, error)
+        await _exchange(store, flow, code, iss, error, error_description)
     except BackendAuthError as exc:
         _audit(flow.profile, flow.backend, "oauth_complete", started, exc.code, flow.issuer)
         raise
@@ -974,6 +1039,7 @@ async def revoke_remote(
 # ------------------------------------------------------------------ routes
 
 _REFUSED = "This sign-in link is invalid or has expired. Start again from your agent."
+_SERVER_REFUSED = "The sign-in server refused this sign-in. Start again from your agent."
 # Nothing on these pages runs; the one link is followed by a click.
 _HEADERS = page.headers("sandbox allow-top-navigation-by-user-activation")
 
@@ -1032,8 +1098,21 @@ async def _callback(request: Request) -> Response:
         state = _param(request, "state")
         if state:
             await complete(
-                state, _param(request, "code"), _param(request, "iss"), _param(request, "error")
+                state,
+                _param(request, "code"),
+                _param(request, "iss"),
+                _param(request, "error"),
+                # Cut, not refused, when long: the server's words are worth showing.
+                request.query_params.get("error_description"),
             )
+    except AuthorizationRefusedError as exc:
+        # Only a live flow's own state gets here, so this is the server the
+        # flow went to, answering it; its words are escaped and length-capped.
+        logger.info("backend-oauth: authorization server refused (%s)", exc.code)
+        body = f"<p>{_SERVER_REFUSED}</p><p>Error: <code>{html.escape(exc.error)}</code></p>"
+        if exc.description:
+            body += f"<p>{html.escape(exc.description)}</p>"
+        return _page(request, "Sign-in failed", body, 400)
     except BackendAuthError as exc:
         logger.info("backend-oauth: callback refused (%s)", exc.code)
         state = None
