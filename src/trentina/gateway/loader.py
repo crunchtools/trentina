@@ -45,6 +45,7 @@ from .profile import (
     is_matrix_user_id,
     same_gateway_key,
 )
+from .profile_extends import resolve as resolve_extends
 from .proxies import normalize as normalize_proxies
 from .transform import resolve
 
@@ -1733,7 +1734,9 @@ def load_profiles(path: Path | str) -> GatewayConfig:
 
     # `proxies:` read into the blocks every rule reads, one home per fact (#535).
     normalized = normalize_proxies(cfg_data)
-    cfg_data = normalized.document
+    # Then `extends:` flattened onto each profile (a2248), after `proxies:` so a
+    # base's grants are merged in the blocks every rule reads.
+    cfg_data = resolve_extends(normalized.document)
     _check_route_plugins(normalized.route_instances)
 
     profiles_section = cfg_data.get("profiles")

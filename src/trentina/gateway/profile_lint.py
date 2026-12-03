@@ -67,7 +67,9 @@ from urllib.parse import urlsplit
 
 import yaml
 
+from .errors import ProfileConfigError
 from .loader import duplicate_keys
+from .profile_extends import resolve as resolve_extends
 
 #: A leading token that makes a tool a write: create_issue, memory_store, deletePostTool.
 WRITE_VERBS = frozenset(
@@ -625,7 +627,13 @@ def lint_file(path: Path | str) -> list[Finding]:
         )
         for key, line in duplicate_keys(raw_text)
     ]
-    return duplicates + lint(profiles_file)
+    # Linted flat, as the loader builds it: a seat's posture is what it
+    # inherits plus what it writes (a2248).
+    try:
+        resolved = resolve_extends(profiles_file)
+    except ProfileConfigError as exc:
+        return [*duplicates, Finding("extends", f"{exc}. The gateway refuses to load this file.")]
+    return duplicates + lint(resolved)
 
 
 def main(argv: list[str] | None = None) -> int:

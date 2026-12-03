@@ -768,6 +768,17 @@ The deployment needs the config DIRECTORY bound writable (a rename needs the
 directory). `TRENTINA_REQUIRE_HARDENED` still passes: its checks are
 `statvfs("/")` and `sys.path`.
 
+## Profile inheritance (a2248)
+
+`profile_bases:` and `extends:` are resolved by `gateway/profile_extends.py`: `loader` calls
+`resolve` on the document after `proxies:` normalization and before any `Profile` is built;
+`profile_lint` and `credential_replay` call it on the raw file. Every `Profile` field is decided
+in that module's tables (`BY_NAME`, `CLIENT_EGRESS`, `REPLACED`, `SEAT_ONLY`), and
+`test_every_profile_field_is_decided` (`tests/test_profile_extends.py`) fails on a new field in
+none of them. Put a new field in one of the sets. `SEAT_ONLY` includes `role`, so a base can
+never make its seats operators. `config_tool get` reads the file as written, not the flattened
+profile. See `docs/profiles.md#inheritance-extends`.
+
 ## OAuth token binding (#298)
 
 The proxy has one JWT audience for every proxied profile, so the audience

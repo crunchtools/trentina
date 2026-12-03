@@ -1377,3 +1377,9 @@ check = "copy_paste_detection"
 path = "corpora/benign_mail.py"
 justification = "The match is a generic statement shape (draw from the seeded RNG, build a string or dict, return it) against unrelated functions elsewhere in the repo; no logic is common. The generator's randomness order is fixed by the byte-identical corpus, so the statements cannot be merged."
 classification = "by_design"
+
+[[exceptions]]
+check = "copy_paste_detection"
+path = "src/trentina/gateway/profile_extends.py"
+justification = "_resolve_base matches federation_keys._checked_claims, and resolve matches schema_compact._compact and evasion._corrected, on statement shape only: a run of guard-and-raise checks, then a build and a return. One validates a profile base, the others a JWT's claims, a JSON schema and a word. Nothing is shared but the shape (a2248)."
+classification = "by_design"

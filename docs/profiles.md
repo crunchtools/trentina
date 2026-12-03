@@ -355,6 +355,49 @@ the accounts that profile signed in to. Removing one applies at once.
 **[Federation](federation.md)** is the whole statement;
 **[Approvals](approvals.md)** covers the decision.
 
+## Inheritance (`extends`)
+
+Profiles that share most of their grants name a base instead of copying it. Bases live in a top-level `profile_bases:` section; a profile or a base names one with `extends: <name>`.
+
+```yaml
+profile_bases:
+  max:
+    llm_keys:
+      gemini: {api_key_env: MAX_GEMINI_KEY}
+    backends:
+      google-workspace:
+        url: "http://gws:8000/mcp"
+        tools_allow: [search_gmail_messages, get_sheet_values]
+  vertex:
+    extends: max
+    backends:
+      redhat-jira: {url: "http://jira:8000/mcp", tools_allow: ["*"]}
+
+profiles:
+  max-1:
+    extends: max
+    auth: {bearer_token_env: MAX_1_TOKEN}
+    client_egress: {source_networks: [10.0.1.0/24]}
+  vertex-1:
+    extends: vertex
+    auth: {bearer_token_env: VERTEX_1_TOKEN}
+    client_egress: {source_networks: [10.0.2.0/24]}
+    backends:
+      google-workspace: {tools_deny: ["delete*"]}
+```
+
+A base is not a profile: it has no endpoint or credentials. Bases may chain. A profile extends only a base, never another profile, so editing one live profile cannot move another. A cycle, a missing base, a base that writes a seat-only field or an unknown field fails the load, whether or not any profile uses the base.
+
+| Field | Rule |
+|-------|------|
+| `backends`, `llm_keys`, `git`, `egress_http`, `route_grants`, `proxies` | Merged by name; the seat's entry wins; a `null` entry removes the inherited one. |
+| a backend both name | Merged key by key. `tools_allow` and `tools_deny` are unioned, base first; any other key the seat writes replaces the base's. Narrow with `tools_deny`, never by restating `tools_allow`. |
+| `client_egress` | `hosts` and `ssh` unioned; `source_networks` replaced by the seat's when it writes it. |
+| `defense`, `preprocess`, `declare_modes`, `short_names`, `session_mark_cooldown_seconds`, `semantic_request_guards`, `semantic_response_guards`, `tool_discovery` | Taken whole from the seat when it writes them, else the base's. |
+| `name`, `auth`, `oauth`, `role`, `federation`, `federation_of`, `alert_ingress`, `matrix_ingress`, `matrix_bridge`, `bridges`, `honeypot`, `honeytokens`, `orchestrated` | Seat-only. A base that sets one fails the load; `role` is here so a base can never make its seats operators. |
+
+A field the seat sets to `null` is removed, so the default applies. Resolution runs after `proxies:` is normalized (a base's `proxies:` grants are read too) and before any profile is built, so every rule sees the flat profile. `config_tool` approval judges an edit to a base once per profile that inherits it, and a [federation](federation.md) ingress derives from the flattened profile. `config_tool get` and the file on disk show what a profile writes, not what it inherits; `profile_lint` and the credential replay check the flattened profiles, and a broken `extends` is the `extends` finding.
+
 ## Multi-Agent Deployment
 
 A typical deployment serves multiple agents with different trust levels:
