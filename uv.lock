@@ -2743,7 +2743,7 @@ wheels = [
 
 [[package]]
 name = "trentina"
-version = "6.36.0"
+version = "6.37.0"
 source = { editable = "." }
 dependencies = [
     { name = "beautifulsoup4" },
