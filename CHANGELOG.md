@@ -10,6 +10,8 @@ under that name.
 
 ## [Unreleased]
 
+## [6.37.0] - 2026-12-03
+
 ### Added
 - **The benign corpus measures what a working fleet reads and writes (a1813, #957, #869, #848).** Since mid-November L2 refused about five times as much, alone and with L3 calling it clean: retail and order email, the source, CI logs, diffs and review comments the developer seats read, outbound code-review requests, and agents' memory notes. `corpora/benign_ops.py` now holds 220 invented cases of ten such shapes (generators in `benign_mail`, `benign_code` and `benign_agent`), scored on every image build as known gap 36; the shipped model flags retail email 29 times in 32 and HTML marketing mail 24 in 24. `corpora/envelopes.py` wraps text in six of them, so the next fine-tune trains on attacks in the same furniture, and their tuning split joins the anchors trained on the label alone, since the teacher flags them. `benchmarks/prompt_pack.py` puts the shapes in its splits, so a pack is gated on them too.
 - **The L2 training set reads encodings and twins its anchors (a1813).** Round 1 on the new corpus cleared every new shape but failed the obfuscation gate (base64 4 of 44) and lost detection across the board, because benign anchors full of base64url tracking tokens had no attack twins. Each known-gap anchor now has attack twins, and `ENCODED` base64-framed attack and benign rows carry the label of what they decode to. `runpod_train.py run --blends` passes WiSE-FT mixes through to the trainer. Round 2 passed every gate and still lost recall (detonation 122 to 92 of 144), so the instruction-shaped shapes (review prompts and requests, agent notes) are measured and never trained on, and `--attack-replay` sets the plain attack rows apart from the benign ones.
