@@ -395,13 +395,13 @@ A base is not a profile: it has no endpoint or credentials. Bases may chain. A p
 
 | Field | Rule |
 |-------|------|
-| `backends`, `llm_keys`, `git`, `egress_http`, `route_grants`, `proxies` | Merged by name; the seat's entry wins; a `null` entry removes the inherited one. |
+| `backends`, `llm_keys`, `git`, `egress_http`, `route_grants` (and a `proxies:` grant, read into these first) | Merged by name; the seat's entry wins; a `null` entry removes the inherited one. |
 | a backend both name | Merged key by key. `tools_allow` and `tools_deny` are unioned, base first; any other key the seat writes replaces the base's. Narrow with `tools_deny`, never by restating `tools_allow`. |
 | `client_egress` | `hosts` and `ssh` unioned; `source_networks` replaced by the seat's when it writes it. |
 | `defense`, `preprocess`, `declare_modes`, `short_names`, `session_mark_cooldown_seconds`, `semantic_request_guards`, `semantic_response_guards`, `tool_discovery` | Taken whole from the seat when it writes them, else the base's. |
 | `name`, `auth`, `oauth`, `role`, `federation`, `federation_of`, `alert_ingress`, `matrix_ingress`, `matrix_bridge`, `bridges`, `honeypot`, `honeytokens`, `orchestrated` | Seat-only. A base that sets one fails the load; `role` is here so a base can never make its seats operators. |
 
-A field the seat sets to `null` is removed, so the default applies. Resolution runs after `proxies:` is normalized (a base's `proxies:` grants are read too) and before any profile is built, so every rule sees the flat profile. `config_tool` approval judges an edit to a base once per profile that inherits it, and a [federation](federation.md) ingress derives from the flattened profile. `config_tool get` and the file on disk show what a profile writes, not what it inherits; `profile_lint` and the credential replay check the flattened profiles, and a broken `extends` is the `extends` finding.
+A field the seat sets to `null` is removed, so the default applies. Resolution runs after `proxies:` is normalized (a base's `proxies:` grants are read too) and before any profile is built, so every rule sees the flat profile. `config_tool` approval judges an edit to a base once per profile that inherits it, and a [federation](federation.md) ingress derives from the flattened profile. `config_tool get` and the file on disk show what a profile writes, not what it inherits; `profile_lint` and the credential replay read the file in the loader's order (`proxies:`, then `extends:`) and check the flattened profiles; a file the loader would refuse, a broken `extends` included, is the `unloadable` finding.
 
 ## Multi-Agent Deployment
 

@@ -99,7 +99,10 @@ def _older_blocks(cfg: dict[str, Any]) -> dict[str, str]:
             continue
         if _ROUTE_GRANTS in body:
             raise ProfileConfigError(f"{where}: {_ROUTE_GRANTS} is not a key; use proxies:")
-        found |= {f"profiles.*.{key}": kind for key, kind in _LEGACY_PROFILE.items() if key in body}
+        section = where.split(".", 1)[0]
+        found |= {
+            f"{section}.*.{key}": kind for key, kind in _LEGACY_PROFILE.items() if key in body
+        }
     for key in sorted(found):
         logger.warning(
             "gateway: %s goes at the next major; write it under proxies: (one namespace, "

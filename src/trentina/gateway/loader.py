@@ -12,7 +12,7 @@ import hashlib
 import logging
 import os
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -46,6 +46,7 @@ from .profile import (
     same_gateway_key,
 )
 from .profile_extends import resolve as resolve_extends
+from .proxies import Normalized
 from .proxies import normalize as normalize_proxies
 from .transform import resolve
 
@@ -1688,6 +1689,22 @@ def _check_route_grants(registry: dict[str, Profile], instances: dict[str, Route
                 )
 
 
+def flattened(document: dict[str, Any]) -> Normalized:
+    """``proxies:`` read into the blocks the gateway reads (#535), then
+    ``extends:`` resolved onto each profile (a2248).
+
+    The one order, for every reader of the file: the loader, the lint and the
+    credential replay. Resolving first would merge a base's ``proxies:``
+    grant as one opaque entry, so its connect grant's hosts would REPLACE the
+    seat's instead of joining them, and each reader would see a different seat.
+
+    Raises:
+        ProfileConfigError: as ``proxies.normalize`` and ``profile_extends.resolve``.
+    """
+    normalized = normalize_proxies(document)
+    return replace(normalized, document=resolve_extends(normalized.document))
+
+
 def load_profiles(path: Path | str) -> GatewayConfig:
     """Load gateway configuration from YAML.
 
@@ -1733,10 +1750,8 @@ def load_profiles(path: Path | str) -> GatewayConfig:
         raise ProfileConfigError(f"Profiles file {config_path} must contain a top-level mapping")
 
     # `proxies:` read into the blocks every rule reads, one home per fact (#535).
-    normalized = normalize_proxies(cfg_data)
-    # Then `extends:` flattened onto each profile (a2248), after `proxies:` so a
-    # base's grants are merged in the blocks every rule reads.
-    cfg_data = resolve_extends(normalized.document)
+    normalized = flattened(cfg_data)
+    cfg_data = normalized.document
     _check_route_plugins(normalized.route_instances)
 
     profiles_section = cfg_data.get("profiles")

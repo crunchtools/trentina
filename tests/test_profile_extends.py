@@ -16,9 +16,10 @@ from typing import Any
 import pytest
 import yaml
 
+from trentina.credential_replay import ReplayError, load_policy
 from trentina.gateway import config_guard, profile_extends
 from trentina.gateway.errors import ProfileConfigError
-from trentina.gateway.loader import GatewayConfig, load_profiles
+from trentina.gateway.loader import GatewayConfig, flattened, load_profiles
 from trentina.gateway.profile import Profile
 from trentina.gateway.profile_extends import (
     BY_NAME,
@@ -272,7 +273,7 @@ class TestLint:
     def test_a_broken_extends_is_a_finding(self, tmp_path: Path) -> None:
         path = tmp_path / "profiles.yaml"
         path.write_text(yaml.safe_dump({"profiles": {"a": {"extends": "missing"}}}))
-        assert [f.code for f in lint_file(path)] == ["extends"]
+        assert [f.code for f in lint_file(path)] == ["unloadable"]
 
     def test_the_lint_reads_a_seat_flat(self, tmp_path: Path) -> None:
         path = tmp_path / "profiles.yaml"
@@ -280,4 +281,64 @@ class TestLint:
         assert (
             profile_extends.EXTENDS not in yaml.safe_load(path.read_text())["profile_bases"]["max"]
         )
-        assert all(f.code != "extends" for f in lint_file(path))
+        assert all(f.code != "unloadable" for f in lint_file(path))
+
+
+class TestOneOrder:
+    """Second-seat finding on a2248: the lint and the replay resolved before
+    ``proxies:`` was normalized and the loader after, so a base's connect grant
+    REPLACED a seat's hosts in one and joined them in the other."""
+
+    def _document(self) -> dict[str, Any]:
+        bases = _bases()
+        del bases["max"]["client_egress"]
+        bases["max"]["proxies"] = {"egress": {"hosts": ["api.anthropic.com"]}}
+        return {
+            "proxies": {"egress": {"type": "connect"}},
+            "profile_bases": bases,
+            "profiles": {
+                "max-1": _seat(
+                    "MAX_1_TOKEN",
+                    "max",
+                    proxies={"egress": {"source_networks": ["10.1.0.0/24"], "hosts": ["b.test"]}},
+                )
+            },
+        }
+
+    def test_every_reader_sees_the_hosts_joined(self, tmp_path: Path) -> None:
+        document = self._document()
+        flat = flattened(document).document["profiles"]["max-1"]
+        assert flat["client_egress"]["hosts"] == ["api.anthropic.com", "b.test"]
+        egress = _load(tmp_path, document).profiles["max-1"].client_egress
+        assert egress is not None
+        assert egress.hosts == flat["client_egress"]["hosts"]
+
+    def test_the_replay_reads_an_inherited_allowance(self, tmp_path: Path) -> None:
+        document = self._document()
+        document["profile_bases"]["max"]["backends"]["google"]["credentials_allowed"] = {
+            "sheets_write": ["google_oauth_token"]
+        }
+        path = tmp_path / "profiles.yaml"
+        path.write_text(yaml.safe_dump(document), encoding="utf-8")
+        policy = load_policy(path)["max-1"]
+        assert "google" in policy.backends
+        assert policy.backends["google"].credentials_allowed
+
+    def test_the_replay_refuses_a_broken_extends(self, tmp_path: Path) -> None:
+        path = tmp_path / "profiles.yaml"
+        path.write_text(yaml.safe_dump({"profiles": {"a": {"extends": "missing"}}}))
+        with pytest.raises(ReplayError, match="'missing' is not in profile_bases"):
+            load_policy(path)
+
+
+def test_a_legacy_block_in_a_base_is_warned_about_by_its_section(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    flattened(_document(**{"max-1": _seat("MAX_1_TOKEN", "max")}))
+    assert "profile_bases.*.client_egress goes at the next major" in caplog.text
+
+
+def test_an_ssh_destination_is_unioned_once() -> None:
+    ssh = {"host": "gitlab.example.com", "port": 22}
+    merged = merge({"client_egress": {"ssh": [ssh]}}, {"client_egress": {"ssh": [dict(ssh)]}})
+    assert merged["client_egress"]["ssh"] == [ssh]

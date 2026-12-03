@@ -47,6 +47,7 @@ nobody thought about it.
 
 from __future__ import annotations
 
+import json
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -65,11 +66,10 @@ BASES = "profile_bases"
 #: Fields whose value is a mapping of named entries. The seat's entries are
 #: laid over the base's by name: a name only the base has is inherited, a name
 #: both have takes the seat's entry (``backends`` merges further, below), and a
-#: name the seat sets to null is removed. ``proxies`` is here because the lint
-#: and the credential replay read the file before ``proxies:`` is normalized;
-#: the loader resolves after, when it is ``client_egress``, ``egress_http``,
-#: ``git`` and ``route_grants``.
-BY_NAME = frozenset({"backends", "llm_keys", "git", "egress_http", "route_grants", "proxies"})
+#: name the seat sets to null is removed. A profile's ``proxies:`` is not here:
+#: every reader resolves after it is normalized (``loader.flattened``), when it
+#: is ``client_egress``, ``egress_http``, ``git`` and ``route_grants``.
+BY_NAME = frozenset({"backends", "llm_keys", "git", "egress_http", "route_grants"})
 
 #: ``client_egress`` is a grant of destinations plus where the seat connects
 #: from. Destinations (``hosts``, ``ssh``) are unioned, base first. Where it
@@ -127,9 +127,14 @@ INHERITED = BY_NAME | CLIENT_EGRESS | REPLACED
 
 
 def _union(base: list[Any], seat: list[Any]) -> list[Any]:
-    """``base`` then each entry of ``seat`` it lacks, in order."""
+    """``base`` then each entry of ``seat`` it lacks, in order. Entries are
+    keyed by their JSON, since an ``ssh`` destination is a mapping."""
     out = list(base)
-    out.extend(item for item in seat if item not in out)
+    seen = {json.dumps(item, sort_keys=True, default=str) for item in out}
+    for item in seat:
+        if (key := json.dumps(item, sort_keys=True, default=str)) not in seen:
+            seen.add(key)
+            out.append(item)
     return out
 
 

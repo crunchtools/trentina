@@ -41,9 +41,9 @@ import yaml
 
 from .gateway.errors import ProfileConfigError
 from .gateway.guards import refused_credentials
+from .gateway.loader import flattened
 from .gateway.modes_policy import MODE_PARAM, PROMPT_PARAM, SELECT_PARAM
 from .gateway.profile import DESTINATION_NAME_RE, Backend
-from .gateway.profile_extends import resolve as resolve_extends
 from .transforms.policy import PREPROCESS_PARAM
 
 if TYPE_CHECKING:
@@ -97,7 +97,7 @@ def load_policy(path: Path) -> dict[str, Policy]:
         raise ReplayError(f"cannot read {path}: {_why(exc)}") from None
     if isinstance(document, dict):
         try:
-            document = resolve_extends(document)
+            document = flattened(document).document
         except ProfileConfigError as exc:
             raise ReplayError(f"{path}: {exc}") from None
     profiles = document.get("profiles") if isinstance(document, dict) else None

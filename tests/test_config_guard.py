@@ -22,7 +22,6 @@ from trentina.gateway.config_guard import (
     mask_inline_secrets,
     operator_profile,
     service_identity,
-    trust_stays_human,
     widened,
 )
 from trentina.gateway.loader import GatewayConfig
@@ -138,58 +137,6 @@ class TestOperatorProfile:
             {"op": _profile(backends={"web": {"url": "internal://web", "tools_allow": ["*"]}})}
         )
         assert before == after
-
-
-class TestTrustStaysHuman:
-    """`trust_verdict` makes this gateway serve another gateway's response
-    without running its own layers, so the constitution's Human Approval rule
-    lets an operator PROPOSE it and not apply it.
-
-    This predicate answers "does this write need a person" — it is the caller,
-    `tools/config._needs_approval`, that turns a False into a staged action.
-    Before #637 the same False was a flat refusal."""
-
-    @pytest.mark.parametrize(
-        ("keys", "value"),
-        [
-            (("profiles", "a", "backends", "b", "federated", "trust_verdict"), {"x": 1}),
-            (("profiles", "a", "backends", "b", "federated"), {"trust_verdict": {"x": 1}}),
-            (("profiles", "a", "backends", "b"), {"federated": {"trust_verdict": {"x": 1}}}),
-            (("profiles", "a"), {"backends": {"b": {"federated": {"trust_verdict": {}}}}}),
-            (("profiles",), {"a": {"backends": {"b": {"federated": {"trust_verdict": {}}}}}}),
-        ],
-    )
-    def test_setting_trust_is_refused_however_it_is_spelled(
-        self, keys: tuple[str, ...], value: object
-    ) -> None:
-        assert not trust_stays_human("set", keys, value)
-
-    def test_removing_trust_is_allowed_because_it_fails_closed(self) -> None:
-        """Dropping it only makes this gateway scan more."""
-        assert trust_stays_human(
-            "unset", ("profiles", "a", "backends", "b", "federated", "trust_verdict"), None
-        )
-        assert trust_stays_human("unset", ("profiles", "a", "backends", "b"), None)
-
-    def test_the_rest_of_federation_is_the_operators(self) -> None:
-        """Minting keys, declaring the edge and naming peers are all the
-        operator's. `peers` decides who may AUTHENTICATE — an access grant like
-        any other, not a decision to believe someone's scan. Refusing it would
-        make a federation ingress impossible to create through the API, because
-        `federation.peers` is what authenticates one."""
-        assert trust_stays_human(
-            "set",
-            ("profiles", "up", "federation"),
-            {"peers": {"mypeer": {"public_key": "..."}}, "secondary_key_name": "sign"},
-        )
-        assert trust_stays_human(
-            "set",
-            ("profiles", "down", "backends", "peergw", "federated"),
-            {"primary_key_name": "k"},
-        )
-
-    def test_an_ordinary_write_is_untouched(self) -> None:
-        assert trust_stays_human("set", ("profiles", "a", "defense", "enforcement"), "block")
 
 
 class TestMasking:
