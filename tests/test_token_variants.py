@@ -413,7 +413,10 @@ def test_an_openssh_key_of_another_type_matches_by_its_private_half(kind: str) -
     assert matcher.found(other) == []
     body = "".join(honey.splitlines()[1:-1])
     # The tail of the body is private-key material, never the public half.
-    tail = body[-120:-40]
+    # Only the comment and 1-8 padding bytes follow the secret (at most 16
+    # characters); about one ECDSA scalar in 256 is a byte short, so a window
+    # further back can slide onto the public point.
+    tail = body[-100:-20]
     assert matcher.found(tail) == [honey]
 
 
