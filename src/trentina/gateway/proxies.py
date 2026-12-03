@@ -43,6 +43,7 @@ from pydantic import ValidationError
 
 from .errors import ProfileConfigError
 from .profile import RouteInstance
+from .profile_extends import BASES
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +74,19 @@ class Normalized:
     older_spelling: tuple[str, ...] = ()
 
 
-def _older_blocks(cfg: dict[str, Any], profiles: dict[str, Any]) -> dict[str, str]:
+def _bodies(cfg: dict[str, Any]) -> list[tuple[str, Any]]:
+    """Every profile and every ``profile_bases`` entry, by the path it is
+    written at. A base carries grants for the profiles extending it, so it
+    is read here exactly as a profile is (a2248)."""
+    out: list[tuple[str, Any]] = []
+    for section in ("profiles", BASES):
+        bodies = cfg.get(section)
+        if isinstance(bodies, dict):
+            out.extend((f"{section}.{name}", body) for name, body in bodies.items())
+    return out
+
+
+def _older_blocks(cfg: dict[str, Any]) -> dict[str, str]:
     """Each block written in the spelling before ``proxies:``, by the kind it
     declares, each warned about once; and a profile writing the key only this
     module writes is refused."""
@@ -81,12 +94,15 @@ def _older_blocks(cfg: dict[str, Any], profiles: dict[str, Any]) -> dict[str, st
     matrix = cfg.get("matrix")
     if isinstance(matrix, dict) and _MATRIX_PROXY_KEYS & set(matrix):
         found["matrix"] = "matrix"
-    for name, body in profiles.items():
+    for where, body in _bodies(cfg):
         if not isinstance(body, dict):
             continue
         if _ROUTE_GRANTS in body:
-            raise ProfileConfigError(f"profiles.{name}: {_ROUTE_GRANTS} is not a key; use proxies:")
-        found |= {f"profiles.*.{key}": kind for key, kind in _LEGACY_PROFILE.items() if key in body}
+            raise ProfileConfigError(f"{where}: {_ROUTE_GRANTS} is not a key; use proxies:")
+        section = where.split(".", 1)[0]
+        found |= {
+            f"{section}.*.{key}": kind for key, kind in _LEGACY_PROFILE.items() if key in body
+        }
     for key in sorted(found):
         logger.warning(
             "gateway: %s goes at the next major; write it under proxies: (one namespace, "
@@ -150,15 +166,14 @@ def _declare(
 
 def _read_grants(out: dict[str, Any], types: dict[str, str]) -> None:
     """Read each profile's ``proxies:`` grants into the blocks it is read from."""
-    profiles = out.get("profiles")
-    for profile, body in (profiles or {}).items():
+    for profile, body in _bodies(out):
         grants = body.pop("proxies", None) if isinstance(body, dict) else None
         if not grants:
             continue
         if not isinstance(grants, dict):
-            raise ProfileConfigError(f"profiles.{profile}.proxies: must be a mapping")
+            raise ProfileConfigError(f"{profile}.proxies: must be a mapping")
         for name, grant in grants.items():
-            where = f"profiles.{profile}.proxies.{name}"
+            where = f"{profile}.proxies.{name}"
             kind = types.get(name)
             if kind is None:
                 raise ProfileConfigError(f"{where}: names no instance")
@@ -181,12 +196,10 @@ def normalize(cfg: dict[str, Any]) -> Normalized:
             instance, a second matrix or connect instance, or one kind written
             in both spellings anywhere in the file.
     """
-    section = cfg.get("profiles")
-    profiles: dict[str, Any] = section if isinstance(section, dict) else {}
-    legacy = _older_blocks(cfg, profiles)
+    legacy = _older_blocks(cfg)
     declared = cfg.get("proxies")
     if declared is None:
-        if any(isinstance(b, dict) and "proxies" in b for b in profiles.values()):
+        if any(isinstance(b, dict) and "proxies" in b for _where, b in _bodies(cfg)):
             raise ProfileConfigError(
                 "a profile's proxies: names instances, but there is no proxies:"
             )

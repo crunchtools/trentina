@@ -585,13 +585,12 @@ reports the lines and hunks it moved.
 `gateway/config_guard.py` holds the rules, pure: the operator profile (compared
 semantically, since a path check is evaded by writing a parent key — `auth`,
 `oauth`, and the `source_networks` of `matrix_ingress`/`client_egress`, because
-the peer address picks the profile there, #330), `trust_stays_human` (a `set`
-carrying `trust_verdict` at any depth is STAGED for a person rather than
-applied, since #637 — the constitution's Human Approval rule lets an operator
-PROPOSE a trust that stops a layer running and not apply one; `unset` stays
-immediate because it only scans more), `trust_pins` (the pins compared before
-and after, so what a person approves is what LOADING the candidate produced,
-not the mapping the caller sent), and masking `llm_keys.*.api_key`, the one field in the schema that holds a
+the peer address picks the profile there, #330), `trust_pins` (compared before
+and after EVERY write, and a pin new or changed on the loaded candidate is
+STAGED for a person, since #637 — the constitution's Human Approval rule lets
+an operator PROPOSE a trust that stops a layer running and not apply one. Until
+a2248 a write not carrying `trust_verdict` skipped the comparison, and
+`extends:` made that a bypass; removing a pin still applies at once), and masking `llm_keys.*.api_key`, the one field in the schema that holds a
 credential value rather than the name of one. These are not a privilege
 boundary: the operator is root. They exist because the operator is a model, so
 the question is "can it be talked into it" — and since #637 the answer is that
@@ -767,6 +766,17 @@ surface is declared BEFORE the release that relies on it, never during one.
 The deployment needs the config DIRECTORY bound writable (a rename needs the
 directory). `TRENTINA_REQUIRE_HARDENED` still passes: its checks are
 `statvfs("/")` and `sys.path`.
+
+## Profile inheritance (a2248)
+
+`profile_bases:` and `extends:` are resolved by `gateway/profile_extends.py`: `loader` calls
+`resolve` on the document after `proxies:` normalization and before any `Profile` is built,
+through `loader.flattened`, which `profile_lint` and `credential_replay` call too: one order. Every `Profile` field is decided
+in that module's tables (`BY_NAME`, `CLIENT_EGRESS`, `REPLACED`, `SEAT_ONLY`), and
+`test_every_profile_field_is_decided` (`tests/test_profile_extends.py`) fails on a new field in
+none of them. Put a new field in one of the sets. `SEAT_ONLY` includes `role`, so a base can
+never make its seats operators. `config_tool get` reads the file as written, not the flattened
+profile. See `docs/profiles.md#inheritance-extends`.
 
 ## OAuth token binding (#298)
 

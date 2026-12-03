@@ -39,7 +39,7 @@ WRITE_ACTIONS = ("set", "unset", "normalize")
 RESHAPE_ACTION = "normalize"
 
 #: Accepting another gateway's scan instead of running our own. Not writable
-#: through the API at all — see ``trust_stays_human``.
+#: through the API at all — see ``tools/config._trust_proposals``.
 TRUST_FIELD = "trust_verdict"
 
 #: The one field in the whole profile schema that can hold a credential VALUE
@@ -672,42 +672,6 @@ def _nodes(root: Any) -> Any:
         elif isinstance(node, list):
             yield node
             stack.extend(node)
-
-
-def trust_stays_human(action: str, keys: tuple[str, ...], value: Any) -> bool:
-    """Whether a write leaves scan-once trust alone — i.e. needs no approval.
-
-    Since #637 a write that does NOT satisfy this is staged for a person rather
-    than refused: the decision stays human, and stops being a text editor.
-
-    ``trust_verdict`` makes this gateway serve another gateway's response
-    WITHOUT running its own three layers over it. The constitution's Human
-    Approval rule governs it: an operator agent may PROPOSE a trust that stops
-    a layer running and may not apply one. Not because the operator lacks the
-    authority — because the operator is a model, and this is the setting where
-    being talked into it costs the most.
-
-    The Trust Allowlist clause is about the allowlist and says a finding's cost
-    changes while a layer still runs. That was quoted here as though it forbade
-    scan-once, which it does not: federation trust is a different mechanism in
-    a different file. What governs it is written down now rather than inferred
-    from a neighbour (#637).
-
-    Everything else about federation IS the operator's: minting keys, declaring
-    the link, and ``federation.peers``, which decides who may authenticate —
-    an access grant like any other, not a decision to believe someone's scan.
-
-    Removing trust only makes this gateway scan more, so ``unset`` is allowed.
-    The value is walked rather than the resulting config diffed, because
-    carrying a mapping that holds the field is the only way a single-path write
-    can reach it.
-    """
-    if action == "unset":
-        return True
-    carried = TRUST_FIELD in keys or any(
-        TRUST_FIELD in node for node in _nodes(value) if isinstance(node, dict)
-    )
-    return not carried
 
 
 def echoes_redaction(value: Any) -> bool:

@@ -2505,3 +2505,72 @@ class TestAllowingACredentialOut:
         )
 
         assert result["applied"] is True
+
+
+_PIN = {
+    "public_key": _ED25519_PUBLIC,
+    "perimeter_stamp": "v7:guard@abc:0.7",
+    "judge": "openrouter/m/pack-1",
+}
+
+_PEERGW = {"url": "https://peergw.example/gateway/fed/mcp", "federated": {"trust_verdict": _PIN}}
+
+
+def _inheriting(ag: dict[str, Any]) -> dict[str, Any]:
+    """A file with a pinned base, a plain one, and ``ag`` as given."""
+    return {
+        "profile_bases": {
+            "pinned": {"backends": {"peergw": _PEERGW}},
+            "plain": {"defense": {"enforcement": "block"}},
+        },
+        "profiles": {
+            "op": _OPERATOR,
+            "ag": {
+                "auth": {"bearer_token_env": "AG_TOKEN"},
+                "backends": {"web": {"url": "internal://web", "tools_allow": ["fetch_tool"]}},
+                "defense": {"enforcement": "block"},
+                **ag,
+            },
+        },
+    }
+
+
+class TestTrustThroughInheritance:
+    """Second-seat finding on a2248: a pin reached through ``extends:`` was
+    applied unseen, because the pins were compared only when the write itself
+    carried ``trust_verdict``. None of these writes does."""
+
+    async def _staged(self, gateway: pathlib.Path, *write: Any) -> None:
+        before = gateway.read_text(encoding="utf-8")
+        result = await _as_operator(*write, await _hash())
+        assert result.get("staged") is True, result
+        assert result["awaiting"] == "federation trust"
+        assert result["shown_for_approval"]["Backend to trust"] == "ag.peergw"
+        assert gateway.read_text(encoding="utf-8") == before
+
+    async def test_extending_a_pinned_base_is_staged(self, gateway: pathlib.Path) -> None:
+        _rewrite(gateway, _inheriting({}))
+        await self._staged(gateway, "set", "profiles.ag.extends", "pinned")
+
+    async def test_chaining_a_base_onto_a_pinned_one_is_staged(self, gateway: pathlib.Path) -> None:
+        _rewrite(gateway, _inheriting({"extends": "plain"}))
+        await self._staged(gateway, "set", "profile_bases.plain.extends", "pinned")
+
+    async def test_unsetting_a_backend_that_shadowed_a_pin_is_staged(
+        self, gateway: pathlib.Path
+    ) -> None:
+        shadow = {"url": _PEERGW["url"], "federated": {}}
+        _rewrite(
+            gateway,
+            _inheriting({"extends": "pinned", "backends": {"peergw": shadow}}),
+        )
+        await self._staged(gateway, "unset", "profiles.ag.backends.peergw", None)
+
+    async def test_dropping_an_inherited_pin_applies_at_once(self, gateway: pathlib.Path) -> None:
+        """Narrowing: this gateway goes back to scanning the peer itself."""
+        _rewrite(gateway, _inheriting({"extends": "pinned"}))
+        result = await _as_operator("unset", "profiles.ag.extends", None, await _hash())
+        assert result.get("staged") is not True, result
+        assert (
+            "extends" not in yaml.safe_load(gateway.read_text(encoding="utf-8"))["profiles"]["ag"]
+        )

@@ -779,20 +779,20 @@ def _profile_proposals(before: GatewayConfig, after: GatewayConfig) -> list[_Pro
     return [(pending.Kind.OPERATOR_PROFILE, facts)]
 
 
-def _trust_proposals(
-    before: GatewayConfig, after: GatewayConfig, action: str, keys: tuple[str, ...], value: Any
-) -> list[_Proposal]:
+def _trust_proposals(before: GatewayConfig, after: GatewayConfig) -> list[_Proposal]:
     """Believing a peer's scan instead of running our own.
 
-    The one rule that reads the write itself rather than only the loaded
-    candidate: ``trust_stays_human`` walks the value, because carrying a mapping
-    that holds the field is how a single-path write reaches it. The pins are
-    then compared on the candidate, so what a person approves is what LOADING
-    produced. One proposal per pin — each is its own belief about its own
-    scanner and judge, so they are not collapsible the way a peer list is.
+    ``trust_verdict`` makes this gateway serve another gateway's response
+    without running its own three layers over it, so the constitution's Human
+    Approval rule governs it: the operator may PROPOSE a pin, never apply one.
+    Every pin new or changed on the LOADED candidate is staged, whatever the
+    write said. Until 6.38.0 a write that did not carry the field skipped this
+    comparison, which ``extends:`` broke (a2248): pointing a profile at a pinned
+    base, chaining a base onto one, or unsetting a backend that shadowed an
+    inherited pinned one all pin trust without naming it. Removing a pin only
+    makes this gateway scan more, and is not staged. One proposal per pin —
+    each is its own belief about its own scanner and judge.
     """
-    if config_guard.trust_stays_human(action, keys, value):
-        return []
     was = config_guard.trust_pins(before.profiles)
     return [
         (pending.Kind.FEDERATION_TRUST, _trust_facts(where, pin))
@@ -884,13 +884,7 @@ def _credential_proposals(before: GatewayConfig, after: GatewayConfig) -> list[_
     return [(pending.Kind.CREDENTIAL_ALLOWANCE, _credential_facts(allowed))] if allowed else []
 
 
-def _needs_approval(
-    active: ActiveConfig,
-    after: GatewayConfig,
-    action: str,
-    keys: tuple[str, ...],
-    value: Any,
-) -> _Proposal | None:
+def _needs_approval(active: ActiveConfig, after: GatewayConfig) -> _Proposal | None:
     """Whether this write is one a person has to agree to, and what to show them.
 
     They are not a privilege boundary — the operator is root.
@@ -902,8 +896,8 @@ def _needs_approval(
     opening a way out of network isolation, and letting a tool carry a
     credential out in its arguments (#883).
 
-    Every rule but ``trust_stays_human`` is computed on the LOADED candidate
-    rather than on the mapping the caller sent, because a write reaches any of
+    Every rule is computed on the LOADED candidate rather than on the mapping
+    the caller sent, because a write reaches any of
     these by setting a parent key and the loaded config is the only place the
     result is unambiguous. Each is a widening test: a write that only withdraws
     a grant or tightens a perimeter applies at once.
@@ -911,7 +905,7 @@ def _needs_approval(
     before = active.config
     proposals = [
         *_profile_proposals(before, after),
-        *_trust_proposals(before, after, action, keys, value),
+        *_trust_proposals(before, after),
         *_peer_proposals(before, after),
         *_operator_peer_proposals(before, after),
         *_defense_proposals(before, after),
@@ -1001,7 +995,7 @@ def _rendered(
             }
         )
     after = _candidate_loads(live, candidate_text, active.llm_providers)
-    return candidate_text, reshaped, _needs_approval(active, after, action, keys, value)
+    return candidate_text, reshaped, _needs_approval(active, after)
 
 
 def _commit(live: Path, current: str, candidate_text: str) -> Path:

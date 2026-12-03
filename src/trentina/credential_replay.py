@@ -39,7 +39,9 @@ from urllib.parse import quote
 
 import yaml
 
+from .gateway.errors import ProfileConfigError
 from .gateway.guards import refused_credentials
+from .gateway.loader import flattened
 from .gateway.modes_policy import MODE_PARAM, PROMPT_PARAM, SELECT_PARAM
 from .gateway.profile import DESTINATION_NAME_RE, Backend
 from .transforms.policy import PREPROCESS_PARAM
@@ -93,6 +95,11 @@ def load_policy(path: Path) -> dict[str, Policy]:
         document = yaml.safe_load(path.read_text(encoding="utf-8"))
     except (OSError, yaml.YAMLError) as exc:
         raise ReplayError(f"cannot read {path}: {_why(exc)}") from None
+    if isinstance(document, dict):
+        try:
+            document = flattened(document).document
+        except ProfileConfigError as exc:
+            raise ReplayError(f"{path}: {exc}") from None
     profiles = document.get("profiles") if isinstance(document, dict) else None
     if not isinstance(profiles, dict) or not profiles:
         raise ReplayError(f"{path}: no 'profiles' mapping")
