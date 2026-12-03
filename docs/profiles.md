@@ -363,11 +363,14 @@ Profiles that share most of their grants name a base instead of copying it. Base
 profile_bases:
   max:
     llm_keys:
-      gemini: {api_key_env: MAX_GEMINI_KEY}
+      gemini:
+        api_key_env: MAX_GEMINI_KEY
     backends:
       google-workspace:
         url: "http://gws:8000/mcp"
         tools_allow: [search_gmail_messages, get_sheet_values]
+    client_egress:
+      hosts: [api.anthropic.com]
   vertex:
     extends: max
     backends:
@@ -376,11 +379,13 @@ profile_bases:
 profiles:
   max-1:
     extends: max
-    auth: {bearer_token_env: MAX_1_TOKEN}
+    auth:
+      bearer_token_env: MAX_1_TOKEN
     client_egress: {source_networks: [10.0.1.0/24]}
   vertex-1:
     extends: vertex
-    auth: {bearer_token_env: VERTEX_1_TOKEN}
+    auth:
+      bearer_token_env: VERTEX_1_TOKEN
     client_egress: {source_networks: [10.0.2.0/24]}
     backends:
       google-workspace: {tools_deny: ["delete*"]}
