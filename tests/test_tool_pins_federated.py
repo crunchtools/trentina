@@ -906,3 +906,91 @@ class TestApprovingAWholeHeldSet:
             assert "more" not in error
             for name in names:
                 assert name in error
+
+
+class TestANameSharedAcrossProfiles:
+    """a2361: on Dolza every profile's federation backend is named ``gloval``
+    but points at its own federation URL, so the bare name is ambiguous and a
+    held tool there had no operator path until the name could be qualified."""
+
+    DMAX_URL = "https://trentina.example/gateway/dolza-max-federation/mcp"
+    VTX_URL = "https://trentina.example/gateway/dolza-vertex-federation/mcp"
+
+    @pytest.fixture
+    def shared(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Profile]:
+        monkeypatch.setenv("OP_TOKEN", "o")
+        monkeypatch.setenv("VTX_TOKEN", "v")
+        path = tmp_path / "profiles.yaml"
+        path.write_text(
+            f"""\
+profiles:
+  dolza-dmax:
+    role: operator
+    defense:
+      provider: ollama
+    auth:
+      bearer_token_env: OP_TOKEN
+    backends:
+      gloval:
+        url: {self.DMAX_URL}
+        federated: {{}}
+  dolza-vertex:
+    defense:
+      provider: ollama
+    auth:
+      bearer_token_env: VTX_TOKEN
+    backends:
+      gloval:
+        url: {self.VTX_URL}
+        federated: {{}}
+""",
+            encoding="utf-8",
+        )
+        config = load_profiles(path)
+        register_active_config(path, config, {})
+        set_profiles(config.profiles)
+        perimeter_db.put_pin(
+            backend_id(self.DMAX_URL), "plan_trip", "h", perimeter_db.PIN_PENDING, "{}"
+        )
+        return dict(config.profiles)
+
+    async def test_a_bare_shared_name_is_refused_with_the_choices(
+        self, shared: dict[str, Profile]
+    ) -> None:
+        with profile_context(shared["dolza-dmax"]):
+            result = await manage_tool_pins("list", "gloval")
+        assert "more than one URL" in result["error"]
+        assert result["choices"] == ["dolza-dmax:gloval", "dolza-vertex:gloval"]
+
+    async def test_a_profile_qualified_name_picks_that_profiles_url(
+        self, shared: dict[str, Profile]
+    ) -> None:
+        with profile_context(shared["dolza-dmax"]):
+            listed = await manage_tool_pins("list", "dolza-dmax:gloval")
+            other = await manage_tool_pins("list", "dolza-vertex:gloval")
+            approved = await manage_tool_pins("approve", "dolza-dmax:gloval", "plan_trip")
+            after = await manage_tool_pins("list", "dolza-dmax:gloval")
+        assert [h["tool"] for h in listed["held"]] == ["plan_trip"]
+        assert other["held"] == []
+        assert approved["action"] == "approve"
+        assert after["held"] == []
+
+    async def test_the_backend_url_names_it(self, shared: dict[str, Profile]) -> None:
+        with (
+            patch("trentina.tools.pins.invalidate_profile_cache_for_backend") as evict,
+            profile_context(shared["dolza-dmax"]),
+        ):
+            listed = await manage_tool_pins("list", self.DMAX_URL)
+            result = await manage_tool_pins("approve", self.DMAX_URL, "plan_trip")
+        assert [h["tool"] for h in listed["held"]] == ["plan_trip"]
+        assert result["action"] == "approve", result
+        # Only that profile's aggregate is rebuilt, not dolza-vertex's.
+        evict.assert_called_once_with(self.DMAX_URL)
+
+    @pytest.mark.parametrize("name", ["nope", "dolza-dmax:nope", "nobody:gloval"])
+    async def test_an_unknown_name_is_not_found(
+        self, shared: dict[str, Profile], name: str
+    ) -> None:
+        with profile_context(shared["dolza-dmax"]):
+            result = await manage_tool_pins("list", name)
+        assert result == {"error": "backend not found"}

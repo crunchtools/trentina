@@ -47,6 +47,11 @@ shows what is held, each entry's `hash`, the fields that changed against the
 most recently approved definition, and whether a safety hint loosened. `reject`
 keeps that definition withheld and quiet.
 
+`backend` is a backend name, `profile:name`, or the backend's URL. A bare name
+that profiles point at different URLs — every Dolza profile's federation
+backend is `gloval` — is refused with the `profile:name` choices, since
+deciding for all of them at once could release a tool on an unrelated backend.
+
 `approve` and `reject` also take an optional `hash`, which names WHICH held
 definition. It is needed only where a tool has more than one — two profiles
 served different bytes. With exactly one it is implied, so the two-argument
