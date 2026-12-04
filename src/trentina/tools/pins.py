@@ -32,7 +32,9 @@ async def manage_tool_pins(
 
     Args:
         action: ``list``, ``approve``, ``reject`` or ``approve_all``.
-        backend: Backend name, wherever it is configured.
+        backend: Backend name, wherever it is configured. Where profiles give
+            that name different URLs, qualify it with the profile
+            (``dolza-dmax:gloval``) or pass the backend's URL.
         tool: The held tool, for ``approve`` and ``reject``. A rejected
             definition stays withheld and is not reported again.
         hash: Which held DEFINITION of that tool, from ``list``. Needed only
@@ -48,9 +50,9 @@ async def manage_tool_pins(
         logger.warning("tool_pins refused: %s", exc_kind(exc))
         return {"error": str(exc)}
 
-    url = _one_url(backend)
+    url, refusal = _resolve_url(backend)
     if url is None:
-        return {"error": "backend not found, or its name maps to more than one URL"}
+        return refusal
     if action == "list":
         held = tool_pins.pending(url)
         return {"backend": backend, "held": held, "digest": tool_pins.pending_digest(held)}
@@ -76,19 +78,37 @@ async def manage_tool_pins(
     return _decide_one(url, backend, action, tool, hash)
 
 
-def _one_url(backend: str) -> str | None:
-    """The single remote URL that name maps to, or None.
+def _resolve_url(backend: str) -> tuple[str | None, dict[str, Any]]:
+    """The single remote URL *backend* names, or ``(None, error)``.
 
-    A name shared by different URLs is different backends: deciding for all of
-    them at once could release a tool on an unrelated one.
+    *backend* is a bare name, ``profile:name``, or a configured URL. A bare name
+    shared by different URLs is different backends: deciding for all of them at
+    once could release a tool on an unrelated one, so it is refused with the
+    qualified names that would each pick one.
     """
-    profiles = get_profiles() or {}
-    urls = {
-        cfg.url
-        for profile in profiles.values()
-        if (cfg := profile.backends.get(backend)) is not None and cfg.is_remote
+    remote = [
+        (profile_name, name, cfg.url)
+        for profile_name, profile in (get_profiles() or {}).items()
+        for name, cfg in profile.backends.items()
+        if cfg.is_remote
+    ]
+    if any(url == backend for _, _, url in remote):
+        return backend, {}
+    if ":" in backend:
+        profile_name, _, name = backend.partition(":")
+        for p, n, url in remote:
+            if (p, n) == (profile_name, name):
+                return url, {}
+        return None, {"error": "backend not found"}
+    urls = {url for _, n, url in remote if n == backend}
+    if len(urls) == 1:
+        return urls.pop(), {}
+    if not urls:
+        return None, {"error": "backend not found"}
+    return None, {
+        "error": "that name maps to more than one URL; name one as profile:backend or by URL",
+        "choices": sorted(f"{p}:{n}" for p, n, _ in remote if n == backend),
     }
-    return urls.pop() if len(urls) == 1 else None
 
 
 def _decide_one(

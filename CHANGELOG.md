@@ -10,6 +10,10 @@ under that name.
 
 ## [Unreleased]
 
+### Fixed
+
+- `tool_pins` reaches a backend whose name maps to several URLs (a2361). `backend` now takes `profile:name` or the backend's URL as well as a bare name; a bare name shared by different URLs is still refused, now with the qualified choices listed. On Dolza every profile's federation backend is `gloval`, so new Gloval tools sat held for a profile with no operator path.
+
 ### Changed
 
 - ci.yml's `gate` job gains `id-token: write`, so sdlc's scott-rules check can ask the Ashigaru Desk whether Scott approved a fenced rule change (a2271).
