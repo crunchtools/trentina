@@ -783,6 +783,34 @@ allowed only after the host, and its value must be URL-safe
     url: "http://rotv:8080/mcp?token=${ROTV_TOKEN}"
 ```
 
+#### A URL that is itself the secret
+
+When the whole URL is the credential, such as the Ashigaru Desk's hosted MCP
+at `https://ashigaru.crunchtools.com/mcp/<code>`, take it from a secret
+instead of writing `url:`. `url_env: NAME` reads an uppercase variable like
+any profile secret (`NAME_FILE`, then `NAME`, then the gateway's secret
+store). `url_name: NAME` reads the secret store only, so an inherited
+environment variable cannot shadow it and a value put after startup applies on
+the next `reload_profiles`. Either is re-read on every load and reload. Set one
+of `url`, `url_env`, `url_name`; two together fail the load.
+
+```yaml
+backends:
+  desk:
+    url_name: ASHIGARU_DESK_URL
+```
+
+```bash
+podman exec -i trentina python -m trentina.gateway.secret_store put ASHIGARU_DESK_URL < value
+```
+
+The value must be `http://` or `https://` with a host, no whitespace and no
+`user:password` (use a header for those). It is refused with `auth`,
+`federated` or a non-http `carrier`, and the name may not be one of the
+gateway's own secrets. The resolved URL is never serialized, shown in `repr`
+or logged: logs print the host only, and `config_tool` approvals show
+`scheme://host (url_env NAME, sha256:… len=N)`.
+
 ### What a reference may not name
 
 A header or `url` may reference a backend's own credential, and nothing else.

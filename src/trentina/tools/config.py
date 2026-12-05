@@ -516,6 +516,15 @@ def _rendered_destinations(offered: dict[str, Backend]) -> list[str]:
     for name in sorted(offered):
         url = offered[name].url
         split = urlsplit(url)
+        source = offered[name].url_source
+        if source is not None:
+            # The whole URL is the credential (a2392): its origin and where it
+            # comes from, and a fingerprint that moves when the value does.
+            field, var = source
+            where = f"{split.scheme}://{split.netloc} ({field} {var}, {redact_source(url)})"
+            shown = pending.checked_display(where, what="a backend destination")
+            rendered.append(f"{name} -> {shown}")
+            continue
         host = split.hostname or "?"
         # `hostname` strips an IPv6 literal's brackets, and `port` can be 0.
         # Without both of these, two different destinations render the same

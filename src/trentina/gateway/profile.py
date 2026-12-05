@@ -27,6 +27,7 @@ from pydantic import (
     SecretStr,
     StringConstraints,
     field_validator,
+    model_serializer,
     model_validator,
 )
 
@@ -34,6 +35,7 @@ from ..config import MODE_NAMES, SUPPORTED_PROVIDERS, canonical_mode
 from ..credential_shapes import CredentialKind
 from ..credential_shapes import kinds as credential_kinds
 from .key_store import KEY_NAME_RE
+from .secret_store import SECRET_NAME_RE
 from .session_marks import COOLDOWN_DEFAULT, FLAG_LABELS, SessionLabel
 
 logger = logging.getLogger(__name__)
@@ -251,6 +253,10 @@ TransportName = Literal["mcp"]
 # A ``dist:name`` ``PluginRef`` is a ``trentina.carriers.v1`` plugin, checked at
 # load without being imported.
 CarrierName = Literal["http", "unix"]
+
+#: What ``Backend.url`` holds for a ``url_env``/``url_name`` backend until the
+#: loader resolves it (a2392). ``.invalid`` is reserved: nothing answers it.
+UNRESOLVED_URL = "https://unresolved.invalid/"
 
 #: A URL scheme, as ``Backend.url`` must start with one.
 _URL_SCHEME_RE = re.compile(r"^([a-z][a-z0-9+.-]*)://.")
@@ -1214,13 +1220,52 @@ class Backend(BaseModel):
                     raise ValueError(f"{old} was renamed {new} in 3.0.0")
         return block
 
+    @model_validator(mode="before")
+    @classmethod
+    def _url_from_one_place(cls, block: Any) -> Any:
+        """``url``, ``url_env`` or ``url_name``: exactly one (a2392).
+
+        A secret-sourced URL is unknown until the loader resolves it, so until
+        then ``url`` holds ``UNRESOLVED_URL``, an https placeholder that passes
+        the checks a real one will be held to again at load. Both set is a file
+        the operator cannot have meant, and which one won would be an accident.
+        """
+        if not isinstance(block, dict):
+            return block
+        sources = [k for k in ("url", "url_env", "url_name") if block.get(k) is not None]
+        if len(sources) > 1:
+            raise ValueError(f"{' and '.join(sources)} are both set; use one")
+        if sources and sources[0] != "url":
+            return {**block, "url": UNRESOLVED_URL}
+        return block
+
     url: str = Field(
         ...,
         description=(
             "Backend location. A streamable-http URL (http(s)://), "
             "internal://<label> for trentina's own in-process tool surface, "
             "decoy://<label> for tools nothing answers (see `decoys`), or any "
-            "other scheme a plugin `carrier` answers."
+            "other scheme a plugin `carrier` answers. Exclusive with "
+            "`url_env` and `url_name`."
+        ),
+    )
+    url_env: str | None = Field(
+        default=None,
+        description=(
+            "Env var whose value is this backend's http(s) URL, for a server "
+            "whose URL is itself the credential (a2392). Read like any profile "
+            "secret (VAR_FILE, VAR, then the secret store) on every load and "
+            "reload, and never serialized, logged or shown: the gateway prints "
+            "such a backend as its scheme and host only."
+        ),
+    )
+    url_name: str | None = Field(
+        default=None,
+        description=(
+            "The same as `url_env`, read from the gateway's secret store ONLY "
+            "(python -m trentina.gateway.secret_store put NAME): never from the "
+            "environment, so an inherited variable cannot shadow it, and a "
+            "value put after startup takes effect on the next reload."
         ),
     )
     transport: TransportName | PluginRef = Field(
@@ -1595,6 +1640,60 @@ class Backend(BaseModel):
                 "never run — use the federated primary key, not an auth grant"
             )
         return self
+
+    @field_validator("url_env")
+    @classmethod
+    def url_env_is_uppercase_identifier(cls, v: str | None) -> str | None:
+        if v is not None and not ENV_NAME_RE.match(v):
+            raise ValueError(f"url_env {v!r} must be an UPPERCASE env-var identifier")
+        return v
+
+    @field_validator("url_name")
+    @classmethod
+    def url_name_is_a_secret_name(cls, v: str | None) -> str | None:
+        if v is not None and not SECRET_NAME_RE.fullmatch(v):
+            raise ValueError(f"url_name {v!r} must be an UPPERCASE secret-store name")
+        return v
+
+    @model_validator(mode="after")
+    def a_secret_url_is_plain_http(self) -> Backend:
+        """A secret-sourced URL names an ordinary http(s) MCP server and nothing more.
+
+        ``auth`` is refused for the reason it is refused beside a ``${VAR}`` in
+        the url: a URL that is a credential is a second one. ``federated`` is
+        refused because the token audience is read from a peer's URL path,
+        which is a profile name and no secret. A plugin carrier is refused
+        because the placeholder that stands in until load is https.
+        """
+        if self.url_source is None:
+            return self
+        clashing = [f for f in ("auth", "federated") if getattr(self, f) is not None]
+        if self.carrier not in (None, "http"):
+            clashing.append("carrier")
+        if clashing:
+            raise ValueError(f"{self.url_source[0]} cannot be combined with {', '.join(clashing)}")
+        return self
+
+    @property
+    def url_source(self) -> tuple[str, str] | None:
+        """``("url_env", NAME)`` or ``("url_name", NAME)`` when the URL is a secret."""
+        if self.url_env is not None:
+            return ("url_env", self.url_env)
+        if self.url_name is not None:
+            return ("url_name", self.url_name)
+        return None
+
+    @model_serializer(mode="wrap")
+    def _no_secret_url(self, handler: Any) -> Any:
+        """A secret-sourced ``url`` is never serialized; the source names it."""
+        dumped = handler(self)
+        if self.url_source is not None and isinstance(dumped, dict):
+            dumped.pop("url", None)
+        return dumped
+
+    def __repr_args__(self) -> Any:
+        hide = self.url_source is not None
+        return [(k, v) for k, v in super().__repr_args__() if not (hide and k == "url")]
 
     @field_validator("poll_seconds")
     @classmethod

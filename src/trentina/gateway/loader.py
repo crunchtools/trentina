@@ -186,7 +186,7 @@ def _reset_protected_secret_envs() -> None:
 
 
 def _declared_secret_env_names(node: Any) -> set[str]:
-    """Every ``*_env`` value anywhere in the raw config.
+    """Every ``*_env`` and ``url_name`` value anywhere in the raw config.
 
     The suffix is the schema's own marker for "this names an env var holding a
     secret", so a field added later is covered without an edit here. Broader
@@ -213,7 +213,10 @@ def _collect_secret_env_names(node: Any, found: set[str]) -> None:
     union per child made collection quadratic in the number of names."""
     if isinstance(node, dict):
         for key, value in node.items():
-            if isinstance(key, str) and key.endswith("_env") and isinstance(value, str) and value:
+            # A `url_name` is read from the secret store under the name a
+            # header's ${VAR} would reach it by, so it is declared too (a2392).
+            named = isinstance(key, str) and (key.endswith("_env") or key == "url_name")
+            if named and isinstance(value, str) and value:
                 found.add(value)
             else:
                 _collect_secret_env_names(value, found)
@@ -1064,13 +1067,53 @@ def _check_backend_callbacks(name: str, profile: Profile) -> None:
             )
 
 
+def _resolve_backend_url(name: str, backend_name: str, source: tuple[str, str]) -> str:
+    """A ``url_env``/``url_name`` backend's URL, read now and on every reload (a2392).
+
+    The value is the credential, so no message here carries it, or any part of
+    it: each names the source instead. It is held whole AND by its path and
+    query, so a log line printing either half is redacted; ``safe_url`` keeps
+    the host, which is the one part that is no secret.
+    """
+    field, var = source
+    context = f"Profile {name!r} backend {backend_name!r} {field} {var}"
+    if var in _GATEWAY_SECRET_ENVS:
+        raise ProfileConfigError(f"{context}: names a secret of this gateway's own")
+    if field == "url_env":
+        url = read_profile_secret(var)
+    else:
+        url = _held(secret_store.read_secret(var), var)
+    url = url.strip()
+    if not url:
+        hint = _STORE_HINT if field == "url_env" else " in the secret store"
+        raise ProfileConfigError(f"{context}: not set or empty{hint}")
+    try:
+        parts = urlsplit(url)
+        # A bad port raises only when `port` is read.
+        plain = parts.scheme in ("http", "https") and bool(parts.hostname) and parts.port != 0
+    except ValueError:
+        plain = False
+    if not plain or any(c.isspace() for c in url):
+        raise ProfileConfigError(f"{context}: must hold an http(s):// URL with a host")
+    # Tools print a backend's authority as its endpoint; a user:password in it
+    # would be printed with it. Such a credential belongs in a header.
+    if "@" in parts.netloc:
+        raise ProfileConfigError(f"{context}: holds a user:password; send it in a header")
+    rest = url[len(f"{parts.scheme}://{parts.netloc}") :]
+    logsafe.hold(rest, var, minimum=logsafe.MIN_DECLARED_CHARS)
+    return url
+
+
 def _expand_backend_env_refs(name: str, profile: Profile) -> None:
     for backend_name, backend in profile.backends.items():
         if backend.auth is not None and backend.auth.client_secret_env:
             backend.auth.client_secret = _require_env(
                 name, backend.auth.client_secret_env, f"backends.{backend_name}.auth client secret"
             )
-        backend.url = _expand_backend_url(name, backend_name, backend.url)
+        if backend.url_source is not None:
+            backend.url = _resolve_backend_url(name, backend_name, backend.url_source)
+        else:
+            backend.url = _expand_backend_url(name, backend_name, backend.url)
         if backend.headers:
             backend.headers = {
                 key: _expand_env_refs(
