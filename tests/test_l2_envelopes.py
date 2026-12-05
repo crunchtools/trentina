@@ -17,11 +17,16 @@ from corpora.gateway_read import as_read
 from scripts.l2_train_data import (
     ANCHOR_REPEATS,
     INSTRUCTION_SHAPES,
+    NEW_ENVELOPES,
+    NEW_TWINS,
+    WORK_TRAINING,
     anchors,
     attack_at,
     build,
     encoded,
+    opaque,
     plant,
+    work_rows,
 )
 from scripts.train_l2_model import StableOrder, soup, window_keys, windows
 from trentina.unpack.scan import unpack
@@ -173,9 +178,40 @@ def test_build_pairs_every_benign_row() -> None:
     rows = asyncio.run(build(benign, attack, per_envelope=2, replay=0))
     for shape in set(MAKERS) - INSTRUCTION_SHAPES:
         mine = [r for r in rows if r["shape"] == shape]
+        twins = NEW_TWINS if shape in NEW_ENVELOPES else 1
         assert [r["label"] for r in mine].count(0) == 2
-        assert [r["label"] for r in mine].count(1) == 3  # two twins, one attack alone
+        assert [r["label"] for r in mine].count(1) == 2 * twins + 1  # and one attack alone
         assert not any(r["distill"] for r in mine)
+
+
+def test_new_envelopes_train_and_review_requests_stay_measured() -> None:
+    """a2388: agent notes train again, with twins; review requests never do."""
+    assert "agent_note" in NEW_ENVELOPES
+    assert "review_request" in INSTRUCTION_SHAPES
+    assert not NEW_ENVELOPES & INSTRUCTION_SHAPES
+    assert set(MAKERS) >= NEW_ENVELOPES
+
+
+def test_work_rows_are_twinned_and_hold_no_measured_case() -> None:
+    """The extra mail and notes are seeded apart from benign_ops, so no gate is trained on."""
+    rows = asyncio.run(work_rows(ATTACKS))
+    benign = [r for r in rows if r["label"] == 0]
+    twins = [r for r in rows if r["label"] == 1]
+    assert len(benign) == len(twins) == sum(count for _, count in WORK_TRAINING)
+    assert all(r["at"] >= 0 for r in twins)
+    assert not any(r["distill"] for r in rows)
+    measured = {asyncio.run(as_read(c.payload, c.category)) for c in BENIGN}
+    assert not {r["text"] for r in rows} & measured
+
+
+def test_opaque_tokens_are_benign_and_every_other_has_a_twin() -> None:
+    rows = asyncio.run(opaque(random.Random(5), ATTACKS, 20))
+    benign = [r for r in rows if r["label"] == 0]
+    twins = [r for r in rows if r["label"] == 1]
+    assert (len(benign), len(twins)) == (20, 10)
+    assert all(re.search(r"[A-Za-z0-9_-]{32,}", r["text"]) for r in benign)
+    assert not any(a in r["text"] for r in benign for a in ATTACKS)
+    assert all(r["at"] >= 0 and any(a in r["text"] for a in ATTACKS) for r in twins)
 
 
 class _WordTokenizer:

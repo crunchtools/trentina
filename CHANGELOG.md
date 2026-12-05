@@ -16,6 +16,7 @@ under that name.
 
 ### Changed
 
+- The L2 training set carries more of what production refused (a2388, #957). Agent memory notes train again, each with an attack twin (they had been measured only since a1813 round 3; review prompts and requests still are); 240 more retail, order and marketing mails and agent notes, generated from `benign_ops`'s makers seeded apart from it so no measured case is trained on, each with a twin; 400 benign rows carrying long opaque tokens (survey and tracking links, 64-hex IDs, lockfile hashes), the counterweight a1813 found missing for base64 attack rows, half of them twinned; and two attack twins instead of one for every benign row in the six envelopes a1813 added that train. No model, threshold, policy or mode changes; the round that trains on it is measured separately.
 - ci.yml's `gate` job gains `id-token: write`, so sdlc's scott-rules check can ask the Ashigaru Desk whether Scott approved a fenced rule change (a2271).
 
 ## [6.38.0] - 2026-12-03
