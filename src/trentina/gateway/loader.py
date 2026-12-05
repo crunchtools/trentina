@@ -185,7 +185,7 @@ def _reset_protected_secret_envs() -> None:
     _protected_secret_envs.update(_GATEWAY_SECRET_ENVS)
 
 
-def _declared_secret_env_names(node: Any) -> set[str]:
+def _declared_secret_names(node: Any) -> set[str]:
     """Every ``*_env`` and ``url_name`` value anywhere in the raw config.
 
     The suffix is the schema's own marker for "this names an env var holding a
@@ -204,11 +204,11 @@ def _declared_secret_env_names(node: Any) -> set[str]:
     never had to read its value.
     """
     found: set[str] = set()
-    _collect_secret_env_names(node, found)
+    _collect_secret_names(node, found)
     return found
 
 
-def _collect_secret_env_names(node: Any, found: set[str]) -> None:
+def _collect_secret_names(node: Any, found: set[str]) -> None:
     """Walk ``node``, adding into ``found``. One set for the whole walk: a
     union per child made collection quadratic in the number of names."""
     if isinstance(node, dict):
@@ -219,10 +219,10 @@ def _collect_secret_env_names(node: Any, found: set[str]) -> None:
             if named and isinstance(value, str) and value:
                 found.add(value)
             else:
-                _collect_secret_env_names(value, found)
+                _collect_secret_names(value, found)
     elif isinstance(node, list):
         for item in node:
-            _collect_secret_env_names(item, found)
+            _collect_secret_names(item, found)
 
 
 def _expand_env_refs(value: str, *, context: str) -> str:
@@ -1809,7 +1809,7 @@ def load_profiles(path: Path | str) -> GatewayConfig:
     # here rather than as profiles load, which would make the refusal depend
     # on the order profiles appear in. In force for this load only until the
     # load succeeds — `_commit_protected` says why.
-    declared = _declared_secret_env_names(cfg_data)
+    declared = _declared_secret_names(cfg_data)
     _refuse_derived_fields(config_path, profiles_section)
 
     # Read BEFORE the profiles are built, because `_check_operator` needs

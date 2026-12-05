@@ -58,6 +58,16 @@ class TestResolution:
         monkeypatch.setenv("URLS_DESK", SECRET_URL)
         assert _load(data_dir, "        url_env: URLS_DESK\n").url == SECRET_URL
 
+    def test_url_env_reads_a_file_first(
+        self, data_dir: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        mounted = data_dir / "desk-url"
+        mounted.write_text(SECRET_URL + "\n", encoding="utf-8")
+        mounted.chmod(0o600)
+        monkeypatch.setenv("URLS_DESK", "https://shadow.example/mcp/elsewhere")
+        monkeypatch.setenv("URLS_DESK_FILE", str(mounted))
+        assert _load(data_dir, "        url_env: URLS_DESK\n").url == SECRET_URL
+
     def test_url_env_falls_back_to_the_store(self, data_dir: pathlib.Path) -> None:
         secret_store.put("URLS_DESK", SECRET_URL)
         assert _load(data_dir, "        url_env: URLS_DESK\n").url == SECRET_URL
