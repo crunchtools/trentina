@@ -109,9 +109,19 @@ class TestRefusals:
         with pytest.raises(ValidationError, match=field):
             Backend.model_validate({"url_env": "URLS_DESK", **extra})
 
-    def test_url_env_must_be_an_env_name(self) -> None:
+    @pytest.mark.parametrize("field", ["url_env", "url_name"])
+    @pytest.mark.parametrize("name", ["urls_desk", "URLS-DESK", "../URLS", "9URLS"])
+    def test_the_source_must_be_an_uppercase_name(self, field: str, name: str) -> None:
         with pytest.raises(ValidationError, match="UPPERCASE"):
-            Backend.model_validate({"url_env": "urls_desk"})
+            Backend.model_validate({field: name})
+
+    @pytest.mark.parametrize("field", ["url_env", "url_name"])
+    def test_a_gateway_secret_is_not_a_url(
+        self, data_dir: pathlib.Path, monkeypatch: pytest.MonkeyPatch, field: str
+    ) -> None:
+        monkeypatch.setenv("TRENTINA_BACKEND_TOKEN_KEY", SECRET_URL)
+        with pytest.raises(ProfileConfigError, match="secret of this gateway's own"):
+            _load(data_dir, f"        {field}: TRENTINA_BACKEND_TOKEN_KEY\n")
 
     @pytest.mark.parametrize(
         ("value", "why"),
