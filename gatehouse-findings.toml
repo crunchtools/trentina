@@ -122,3 +122,11 @@ file = "corpora/benign_agent.py"
 evidence = "tmpl = r.choice(_PLACE)\nif p.endswith(\".py\"):\n    tmpl = r.choice((_PLACE[0], _PLACE[2], _PLACE[4]))\nelse:\n    tmpl = r.choice((_PLACE[1], _PLACE[3]))"
 status = "not-a-bug"
 reason = "The first draw advances the seeded generator; removing it changes every agent note after it, and with them the training text a1813 measured and this retrain uses."
+
+[[findings]]
+agent = "security"
+category = "security"
+file = "src/trentina/tools/config.py"
+evidence = "where = f\"{split.scheme}://{split.netloc} ({field} {var}, {redact_source(url)})\""
+status = "not-a-bug"
+reason = "The resolver refuses a user:password, so netloc is host[:port] only. The host is the destination a person approves and is printed by safe_url and reconnect's endpoint on every path by design; the credential in a Desk-style URL is its path, which is held and never rendered. A host is a DNS name, not a secret."

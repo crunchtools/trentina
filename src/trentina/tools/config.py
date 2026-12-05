@@ -51,7 +51,7 @@ from ..gateway.llm_proxy import validate_profile_llm_keys
 from ..gateway.loader import get_active_config, keyless_profiles, load_profiles
 from ..gateway.scope import require_caller, require_operator
 from ..gateway.service import service_context, service_profile
-from ..logsafe import exc_kind, redact_source, scrub
+from ..logsafe import exc_kind, redact_source, safe_url, scrub
 from ..outcomes import Outcome
 from ..perimeter_db import perimeter_stamp
 from .reload import reload_profiles
@@ -516,6 +516,15 @@ def _rendered_destinations(offered: dict[str, Backend]) -> list[str]:
     for name in sorted(offered):
         url = offered[name].url
         split = urlsplit(url)
+        source = offered[name].url_source
+        if source is not None:
+            # The whole URL is the credential (a2392): its origin and where it
+            # comes from, and a fingerprint that moves when the value does.
+            field, var = source
+            where = f"{safe_url(url)} ({field} {var}, {redact_source(url)})"
+            shown = pending.checked_display(where, what="a backend destination")
+            rendered.append(f"{name} -> {shown}")
+            continue
         host = split.hostname or "?"
         # `hostname` strips an IPv6 literal's brackets, and `port` can be 0.
         # Without both of these, two different destinations render the same

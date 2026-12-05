@@ -457,9 +457,9 @@ class TestAHeaderCannotNameTheFilesOwnSecrets:
         assert called <= _GATEWAY_SECRET_ENVS, sorted(called - _GATEWAY_SECRET_ENVS)
 
     def test_the_collector_reads_every_env_key_at_any_depth(self) -> None:
-        from trentina.gateway.loader import _declared_secret_env_names
+        from trentina.gateway.loader import _declared_secret_names
 
-        found = _declared_secret_env_names(
+        found = _declared_secret_names(
             {
                 "profiles": {
                     "a": {

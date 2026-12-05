@@ -7,6 +7,7 @@ deterministic code, which decides whether to record a detection.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -25,7 +26,7 @@ from .outcomes import Outcome, group_of
 from .reversible import escaped, unescaped
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
 
 logger = logging.getLogger(__name__)
 
@@ -184,13 +185,14 @@ CREATE TABLE IF NOT EXISTS retired_tool_names (
 -- One row per (URL, owner) since 6.1.0. A tool list is whatever the backend
 -- returned to the credential that asked for it, so a single row per URL served
 -- one holder the list another holder's token had earned. A backend that carries
--- no credential uses the empty owner, which every profile reads.
+-- no credential uses the empty owner, which every profile reads. The URL is
+-- stored as its SHA-256 (a2392): a token-in-URL backend's URL is a credential.
 CREATE TABLE IF NOT EXISTS tool_list_cache (
-    backend_url TEXT NOT NULL,
+    backend_key TEXT NOT NULL,
     owner TEXT NOT NULL,
     tools_json TEXT NOT NULL,
     cached_at TEXT NOT NULL,
-    PRIMARY KEY (backend_url, owner)
+    PRIMARY KEY (backend_key, owner)
 );
 
 -- What a honeypot profile was delivered, whole, with every layer's verdict
@@ -367,6 +369,25 @@ def _rekey_by_owner(db: sqlite3.Connection) -> None:
         )
 
 
+def _forget_plaintext_urls(db: sqlite3.Connection) -> None:
+    """Drop a ``tool_list_cache`` that stored backend URLs as written (a2392).
+
+    A token-in-URL backend's URL is its credential, so those rows go, and the
+    file is vacuumed and the WAL truncated: a dropped table's pages otherwise
+    keep the text on disk. The lists refill on the next tool list, as after
+    ``_rekey_by_owner``.
+    """
+    present = {row["name"] for row in db.execute("PRAGMA table_info(tool_list_cache)")}
+    if "backend_url" not in present:
+        return
+    db.execute("DROP TABLE tool_list_cache")
+    db.executescript(SCHEMA)
+    db.commit()
+    db.execute("VACUUM")
+    db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    logger.info("db: rebuilt the tool list cache keyed by URL digest; it refills on next list")
+
+
 def _migrate(db: sqlite3.Connection) -> None:
     """Apply schema migrations to a database created by an older build.
 
@@ -377,6 +398,9 @@ def _migrate(db: sqlite3.Connection) -> None:
     primary key, and their rows cannot be attributed to an owner after the
     fact, so each is rebuilt empty and refills on the first list.
     """
+    # First: a pre-6.1.0 table also stored URLs, and `_rekey_by_owner` would
+    # drop it without the vacuum that clears its pages.
+    _forget_plaintext_urls(db)
     _rekey_by_owner(db)
     columns = {row["name"] for row in db.execute("PRAGMA table_info(gateway_calls)")}
     for column, sql_type in _CALL_COLUMNS:
@@ -1398,19 +1422,31 @@ def get_compression_stats() -> dict[str, Any]:
     }
 
 
-def get_all_tool_lists() -> dict[tuple[str, str], list[dict[str, Any]]]:
-    """Load all cached tool lists as {(backend_url, owner): tools_list}.
+def _url_key(backend_url: str) -> str:
+    """What a tool list is stored under: the URL's SHA-256, as ``tool_pins.backend_id``."""
+    return hashlib.sha256(backend_url.encode("utf-8", "surrogatepass")).hexdigest()
 
-    Keyed by owner as well as URL since 6.1.0. A tool list is whatever the
-    backend returned to the credential that asked, so serving one holder's list
-    to another handed it data a credential it does not hold had earned. An
-    unauthenticated backend uses the empty owner, which every profile shares.
+
+def get_all_tool_lists(
+    backend_urls: Iterable[str],
+) -> dict[tuple[str, str], list[dict[str, Any]]]:
+    """Load the cached tool lists of ``backend_urls`` as {(backend_url, owner): tools_list}.
+
+    The store holds only each URL's digest, so a row is found through a URL
+    the caller still has configured; one for a URL no longer configured is
+    never loaded. Keyed by owner as well since 6.1.0. A tool list is whatever
+    the backend returned to the credential that asked, so serving one holder's
+    list to another handed it data a credential it does not hold had earned.
+    An unauthenticated backend uses the empty owner, which every profile shares.
     """
+    by_key = {_url_key(url): url for url in backend_urls}
     db = get_db()
-    rows = db.execute("SELECT backend_url, owner, tools_json FROM tool_list_cache").fetchall()
+    rows = db.execute("SELECT backend_key, owner, tools_json FROM tool_list_cache").fetchall()
     result: dict[tuple[str, str], list[dict[str, Any]]] = {}
     for row in rows:
-        result[(row["backend_url"], row["owner"])] = json.loads(row["tools_json"])
+        url = by_key.get(row["backend_key"])
+        if url is not None:
+            result[(url, row["owner"])] = json.loads(row["tools_json"])
     return result
 
 
@@ -1424,8 +1460,8 @@ def save_tool_list(
     now = datetime.now(UTC).isoformat()
     db.execute(
         "INSERT OR REPLACE INTO tool_list_cache "
-        "(backend_url, owner, tools_json, cached_at) VALUES (?, ?, ?, ?)",
-        (backend_url, owner, json.dumps(tools), now),
+        "(backend_key, owner, tools_json, cached_at) VALUES (?, ?, ?, ?)",
+        (_url_key(backend_url), owner, json.dumps(tools), now),
     )
     db.commit()
 
@@ -1437,12 +1473,13 @@ def delete_tool_list(backend_url: str, owner: str | None = None) -> None:
     that URL; an agent passes its own owner and reaches only its own.
     """
     db = get_db()
+    key = _url_key(backend_url)
     if owner is None:
-        db.execute("DELETE FROM tool_list_cache WHERE backend_url = ?", (backend_url,))
+        db.execute("DELETE FROM tool_list_cache WHERE backend_key = ?", (key,))
     else:
         db.execute(
-            "DELETE FROM tool_list_cache WHERE backend_url = ? AND owner = ?",
-            (backend_url, owner),
+            "DELETE FROM tool_list_cache WHERE backend_key = ? AND owner = ?",
+            (key, owner),
         )
     db.commit()
 

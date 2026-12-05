@@ -55,7 +55,7 @@ from ..gateway.scope import (
     resolve_backend,
 )
 from ..gateway.sessions import session_registry
-from ..logsafe import exc_kind
+from ..logsafe import exc_kind, safe_url
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -69,8 +69,9 @@ def _safe_endpoint(url: str) -> str:
     """Return scheme://host:port only — never the path/query.
 
     A backend URL can carry an auth token in its path (e.g. Postiz's
-    ``/api/mcp/<token>``) or query string, so the full URL must never be
-    echoed back to the caller. The host:port is a non-secret network alias.
+    ``/api/mcp/<token>``), query string or userinfo, so the full URL must never
+    be echoed back to the caller. ``safe_url`` keeps the host:port, a
+    non-secret network alias, and drops the rest, userinfo included.
     """
     parts = urlsplit(url)
     if parts.scheme == "unix":
@@ -79,7 +80,7 @@ def _safe_endpoint(url: str) -> str:
     # A decoy's URL says what it is, which its caller must not be told (#357).
     if not parts.netloc or parts.scheme == "decoy":
         return "(redacted)"
-    return f"{parts.scheme}://{parts.netloc}"
+    return safe_url(url)
 
 
 def _configured_name(backends: Mapping[str, Any], name: str) -> str:
