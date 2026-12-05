@@ -472,7 +472,7 @@ class TestTheOwnerKeyedCacheMigration:
         database.get_db(str(path))
 
         assert database.get_all_compressions() == {}
-        assert database.get_all_tool_lists() == {}
+        assert database.get_all_tool_lists(["https://x/mcp"]) == {}
 
     def test_owner_scoped_writes_and_reads_work_afterwards(self, tmp_path: Path) -> None:
         path = tmp_path / "old.db"
@@ -491,7 +491,7 @@ class TestTheOwnerKeyedCacheMigration:
             "alice": {"h": "short"},
             "bob": {"h": "theirs"},
         }
-        assert database.get_all_tool_lists() == {
+        assert database.get_all_tool_lists(["https://x/mcp"]) == {
             ("https://x/mcp", "alice"): [{"name": "mine"}],
             ("https://x/mcp", "bob"): [{"name": "theirs"}],
         }

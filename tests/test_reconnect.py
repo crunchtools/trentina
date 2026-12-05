@@ -189,7 +189,7 @@ class TestReconnectBackend:
         assert _tool_list_cache[(POSTIZ_URL, "")] == good
         # ... and still on disk: reload from SQLite and confirm it returns.
         _tool_list_cache.clear()
-        load_tool_list_cache()
+        load_tool_list_cache([POSTIZ_URL])
         assert _tool_list_cache.get((POSTIZ_URL, "")) == good
 
     async def test_operator_reconnect_of_a_federated_backend_passes_the_profile(self) -> None:

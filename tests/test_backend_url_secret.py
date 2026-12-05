@@ -10,18 +10,21 @@ from __future__ import annotations
 import json
 import logging
 import pathlib
+import sqlite3
 from collections.abc import Iterator
 
 import pytest
 from pydantic import ValidationError
 
 from trentina import config as config_mod
-from trentina import logsafe
+from trentina import database, logsafe
 from trentina.gateway import secret_store
+from trentina.gateway.backend import _tool_list_cache, load_tool_list_cache
 from trentina.gateway.errors import ProfileConfigError
 from trentina.gateway.loader import _reset_protected_secret_envs, load_profiles
 from trentina.gateway.profile import UNRESOLVED_URL, Backend
 from trentina.tools.config import _rendered_destinations
+from trentina.tools.reconnect import _safe_endpoint
 
 CODE = "d3sk-c0de-7f1a9b2e4c"
 SECRET_URL = f"https://desk.example/mcp/{CODE}"
@@ -217,3 +220,86 @@ class TestNeverShown:
         monkeypatch.setenv("URLS_DESK", "https://desk.example/mcp/an0ther-c0de-91")
         after = _rendered_destinations({"desk": _load(data_dir, "        url_env: URLS_DESK\n")})
         assert before != after
+
+
+def _on_disk(path: pathlib.Path) -> bytes:
+    """The database file and its WAL, where a dropped row would linger."""
+    return b"".join(p.read_bytes() for p in path.parent.glob(f"{path.name}*"))
+
+
+class TestNeverOnDisk:
+    """The tool-list cache persists across restarts; a URL key there would put
+    a Desk code in the database file."""
+
+    @pytest.fixture
+    def db_path(self, tmp_path: pathlib.Path) -> Iterator[pathlib.Path]:
+        path = tmp_path / "cache.db"
+        saved = database._db
+        database._db = None
+        yield path
+        if database._db is not None:
+            database._db.close()
+        database._db = saved
+
+    def test_a_tool_list_is_stored_under_a_digest(self, db_path: pathlib.Path) -> None:
+        database.get_db(str(db_path))
+        database.save_tool_list(SECRET_URL, "", [{"name": "desk_status"}])
+        database.get_db().execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        assert CODE.encode() not in _on_disk(db_path)
+
+        _tool_list_cache.clear()
+        assert load_tool_list_cache([SECRET_URL]) == 1
+        assert _tool_list_cache[(SECRET_URL, "")] == [{"name": "desk_status"}]
+        database.delete_tool_list(SECRET_URL)
+        assert database.get_all_tool_lists([SECRET_URL]) == {}
+
+    @pytest.mark.parametrize(
+        ("create", "insert"),
+        [
+            (
+                (
+                    "CREATE TABLE tool_list_cache (backend_url TEXT NOT NULL, owner TEXT NOT NULL, "
+                    "tools_json TEXT NOT NULL, cached_at TEXT NOT NULL)"
+                ),
+                "INSERT INTO tool_list_cache VALUES (?, '', '[]', 'now')",
+            ),
+            (
+                (
+                    "CREATE TABLE tool_list_cache (backend_url TEXT PRIMARY KEY, "
+                    "tools_json TEXT NOT NULL, cached_at TEXT NOT NULL)"
+                ),
+                "INSERT INTO tool_list_cache VALUES (?, '[]', 'now')",
+            ),
+        ],
+        ids=["6.1.0", "before-6.1.0"],
+    )
+    def test_an_old_plaintext_cache_is_dropped_and_vacuumed(
+        self, db_path: pathlib.Path, create: str, insert: str
+    ) -> None:
+        """Both earlier shapes stored the URL as written; neither leaves it in the file."""
+        con = sqlite3.connect(db_path)
+        con.execute("PRAGMA journal_mode=WAL")
+        con.execute(create)
+        con.execute(insert, (SECRET_URL,))
+        con.commit()
+        con.close()
+        assert CODE.encode() in _on_disk(db_path)
+
+        db = database.get_db(str(db_path))
+        columns = {row["name"] for row in db.execute("PRAGMA table_info(tool_list_cache)")}
+        assert {"backend_key", "owner"} <= columns
+        assert "backend_url" not in columns
+        assert CODE.encode() not in _on_disk(db_path)
+
+
+class TestReconnectEndpoint:
+    @pytest.mark.parametrize(
+        ("url", "shown"),
+        [
+            (f"https://user:{CODE}@desk.example/mcp", "https://desk.example"),
+            (f"https://{CODE}@desk.example:8443/mcp", "https://desk.example:8443"),
+            (SECRET_URL, "https://desk.example"),
+        ],
+    )
+    def test_no_userinfo_path_or_query(self, url: str, shown: str) -> None:
+        assert _safe_endpoint(url) == shown

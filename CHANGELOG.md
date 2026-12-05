@@ -16,6 +16,8 @@ under that name.
 
 ### Fixed
 
+- The tool-list cache in the database stores each backend URL as its SHA-256, not as written, so a token-in-URL backend (`${VAR}` in the path or query, or `url_env`/`url_name`) no longer puts its credential on disk. An existing cache is dropped, the file vacuumed and the WAL truncated; it refills on the next tool list (a2392).
+- `reconnect_backend` prints a backend's endpoint through `safe_url`, so a `user:password@` in a literal URL is no longer echoed (a2392).
 - `tool_pins` reaches a backend whose name maps to several URLs (a2361). `backend` now takes `profile:name` or the backend's URL as well as a bare name; a bare name shared by different URLs is still refused, now with the qualified choices listed. On Dolza every profile's federation backend is `gloval`, so new Gloval tools sat held for a profile with no operator path.
 
 ### Changed

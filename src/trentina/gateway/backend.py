@@ -46,7 +46,7 @@ from .errors import (
 from .profile import federation_audience
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Iterable
 
     from ..transports.base import Carrier
     from .backend_tokens import BackendGrant
@@ -366,11 +366,15 @@ def flush_all_caches() -> int:
     return count
 
 
-def load_tool_list_cache() -> int:
-    """Populate in-memory cache from SQLite at startup. Returns count loaded."""
+def load_tool_list_cache(backend_urls: Iterable[str]) -> int:
+    """Populate in-memory cache from SQLite at startup. Returns count loaded.
+
+    The store holds URL digests only (a2392), so it is read through the
+    configured URLs.
+    """
     from ..database import get_all_tool_lists
 
-    loaded = get_all_tool_lists()
+    loaded = get_all_tool_lists(backend_urls)
     _tool_list_cache.update(loaded)
     logger.info("cache: loaded %d tool lists from database", len(loaded))
     return len(loaded)

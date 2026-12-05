@@ -266,7 +266,9 @@ def _run_with_gateway(mcp_server: FastMCP, *, host: str, port: int, log_level: s
     from .gateway.verdict_cache import load_verdict_cache
 
     compressions = load_compression_cache()
-    tool_lists = load_tool_list_cache()
+    tool_lists = load_tool_list_cache(
+        b.url for p in gateway_config.profiles.values() for b in p.backends.values() if b.is_remote
+    )
     # Perimeter verdicts survive the restart that produced them. Without
     # this the first tools/list after a restart re-judges every description
     # through all three layers and times the client out.

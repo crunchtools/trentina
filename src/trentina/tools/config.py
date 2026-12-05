@@ -51,7 +51,7 @@ from ..gateway.llm_proxy import validate_profile_llm_keys
 from ..gateway.loader import get_active_config, keyless_profiles, load_profiles
 from ..gateway.scope import require_caller, require_operator
 from ..gateway.service import service_context, service_profile
-from ..logsafe import exc_kind, redact_source, scrub
+from ..logsafe import exc_kind, redact_source, safe_url, scrub
 from ..outcomes import Outcome
 from ..perimeter_db import perimeter_stamp
 from .reload import reload_profiles
@@ -521,7 +521,7 @@ def _rendered_destinations(offered: dict[str, Backend]) -> list[str]:
             # The whole URL is the credential (a2392): its origin and where it
             # comes from, and a fingerprint that moves when the value does.
             field, var = source
-            where = f"{split.scheme}://{split.netloc} ({field} {var}, {redact_source(url)})"
+            where = f"{safe_url(url)} ({field} {var}, {redact_source(url)})"
             shown = pending.checked_display(where, what="a backend destination")
             rendered.append(f"{name} -> {shown}")
             continue
