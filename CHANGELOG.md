@@ -10,6 +10,8 @@ under that name.
 
 ## [Unreleased]
 
+## [6.39.0] - 2026-12-05
+
 ### Added
 
 - A backend can take its URL from a secret: `url_env: NAME` (like any profile secret: `NAME_FILE`, `NAME`, then the secret store) or `url_name: NAME` (secret store only, so a value put after startup applies on the next `reload_profiles`). For a server whose URL is itself the credential, such as the Ashigaru Desk's hosted MCP (a2392). Exactly one of `url`, `url_env`, `url_name`; the value must be a plain http(s) URL, refused with `auth`, `federated` or a non-http `carrier`. It is never serialized, shown in `repr` or logged (logs print the host only), and `config_tool` approvals show only `scheme://host`, the source name and a sha256. See [Backend Headers](docs/profiles.md#backend-headers).
