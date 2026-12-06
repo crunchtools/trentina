@@ -248,7 +248,7 @@ def test_training_notes_are_none_the_corpus_measures() -> None:
     assert len(trained) == sum(n for c, n in WORK_TRAINING if c in NOTES_SHAPES)
     assert not trained & measured
     linked = [r["text"] for r in rows if r["shape"] == "meeting_notes" and r["label"] == 0]
-    assert all("feedback.example.com" in t for t in linked)
+    assert all("## Meeting records" in t for t in linked)
 
 
 @pytest.mark.parametrize("n", [6, 7])
