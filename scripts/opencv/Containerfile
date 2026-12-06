@@ -28,7 +28,7 @@ WORKDIR /lock
 COPY pyproject.toml uv.lock ./
 RUN uv export --frozen --only-group opencv-build --no-emit-project \
       --format requirements-txt -o /tmp/numpy.txt
-RUN uv pip install --no-cache --system --no-deps --require-hashes -r /tmp/numpy.txt
+RUN uv pip install --no-config --no-cache --system --no-deps --require-hashes -r /tmp/numpy.txt
 ARG OPENCV_VERSION=5.1.0
 ARG OPENCV_SHA256=638c1dae7e37e45afea21aa217dc667ad7cf57acc66cdf652c074f1e0e5ad6d2
 WORKDIR /src
@@ -60,13 +60,13 @@ FROM quay.io/hummingbird/python:3.14-builder@sha256:df20744183ad6dcf65a5ff32409a
 USER 0
 COPY --from=build /tmp/build-requirements.txt /tmp/numpy.txt /tmp/
 RUN pip install --no-cache-dir --no-deps --require-hashes --only-binary=:all: -r /tmp/build-requirements.txt \
- && uv pip install --no-cache --system --no-deps --require-hashes -r /tmp/numpy.txt
-COPY --from=build /usr/lib64/python3.14/site-packages/cv2/ /cv2/cv2/
-RUN PYTHONPATH=/cv2 python3 -c "import cv2, numpy; \
+ && uv pip install --no-config --no-cache --system --no-deps --require-hashes -r /tmp/numpy.txt
+COPY --from=build /usr/lib64/python3.14/site-packages/cv2/ /usr/lib64/python3.14/site-packages/cv2/
+RUN python3 -c "import cv2, numpy; \
 ok, png = cv2.imencode('.png', numpy.full((8, 8), 255, numpy.uint8)); \
 assert ok and cv2.imdecode(png, cv2.IMREAD_GRAYSCALE).sum() == 64 * 255; \
 assert not hasattr(cv2, 'VideoCapture'); \
 print(cv2.__file__, cv2.__version__)"
 
 FROM scratch
-COPY --from=verify /cv2/cv2/ /cv2/
+COPY --from=verify /usr/lib64/python3.14/site-packages/cv2/ /cv2/
