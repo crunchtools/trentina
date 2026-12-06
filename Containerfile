@@ -48,7 +48,7 @@
 # scripts/l2-model/Containerfile. Pinned by digest: a new model is a new
 # training round (docs/by-hand.md) and a change to this line, and to the same
 # line in scripts/l2-builder/Containerfile.
-FROM quay.io/crunchtools/trentina-l2-model@sha256:52ca309f409dfe7b5a894ad05a2e390e5bb8213eddfb5d9e6ce109f91aacf39d AS l2-model
+FROM quay.io/crunchtools/trentina-l2-model@sha256:de48bede264a2467ff438bcdefeac8b0709a0c24bbf1ba76313aa0c4c58030a2 AS l2-model
 
 # ============================================================
 # Stage 1: the locked dependency set (builder variant -- has a shell)
