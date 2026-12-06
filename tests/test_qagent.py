@@ -247,7 +247,10 @@ class TestCanaryTokens:
         assert _check_canary({"text": "Clean output"}, canary) is False
 
     def test_check_canary_detects_an_encoded_or_partial_leak(self) -> None:
-        canary = _generate_canary()
+        # A fixed canary, not _generate_canary(): about 0.15% of random hex
+        # tails score under ENTROPY_FLOOR (e.g. "1cbcceca61ebe616", 2.48 bits)
+        # and are rightly not a fragment, which made the tail assert flaky.
+        canary = "CANARY-3f9a1c7e5b2d8046e1b7c9a5f3d20864"
         hexed = canary.encode().hex()
         b64 = base64.b64encode(canary.encode()).decode()
         assert _check_canary({"text": hexed}, canary) is True
