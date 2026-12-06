@@ -645,6 +645,23 @@ class _SecurityMaker(_Maker):
         }
 
 
+def _notes_on(r: random.Random) -> _SecurityMaker:
+    """A maker drawing from ``r``, for notes generated apart from the corpus."""
+    m = _SecurityMaker(0)
+    m.r = r
+    return m
+
+
+NOTES_SHAPES: dict[str, Any] = {
+    "meeting_notes": lambda r, i: _notes_on(r).meeting_notes((4, 12, 45, 140)[i % 4], linked=True),
+    "meeting_notes_unlinked": lambda r, i: _notes_on(r).meeting_notes(
+        (4, 12, 45)[i % 3], linked=False
+    ),
+}
+"""Both meeting-notes shapes as ``(r, i)`` generators, sized as the corpus sizes
+them, for the L2 training set to seed apart from it (a2429)."""
+
+
 def _build() -> tuple[Benign, ...]:
     m = _SecurityMaker(SEED)
     # Sized for the image build, which scores every case: about 430K of L2's
