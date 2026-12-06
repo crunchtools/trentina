@@ -7,7 +7,8 @@ text, the default pre-processors rewrite the text block, the perimeter
 collects what is left and the unpack stage builds what the layers read. The
 envelope gate (``benchmarks/l2_envelopes.py``) and the L2 training set
 (``scripts/l2_train_data.py``) both render through it, so a model is trained
-on exactly the text it is gated on and judged on in production.
+on the text it is gated on and judged on in production, but for one pass:
+training leaves leetspeak and ciphers as written (``read_ciphers``, a2414).
 """
 
 from __future__ import annotations
@@ -31,8 +32,11 @@ _PROFILE = Profile(
 configured nothing gets."""
 
 
-async def as_read(payload: Any, tool: str) -> str:
-    """``payload`` (a reply object, or a document's text) as L2 reads it from ``tool``."""
+async def as_read(payload: Any, tool: str, *, read_ciphers: bool = True) -> str:
+    """``payload`` (a reply object, or a document's text) as L2 reads it from ``tool``.
+
+    ``read_ciphers=False`` is the training set's rendering: unpack's leetspeak
+    and cipher readback left out (``unpack``)."""
     structured = not isinstance(payload, str)
     text = json.dumps(payload, separators=(",", ":")) if structured else payload
     blocks: list[Any] = [{"type": "text", "text": text}]
@@ -45,4 +49,4 @@ async def as_read(payload: Any, tool: str) -> str:
         content_blocks=blocks,
     )
     texts, _, _, _ = _collect_response_texts(outcome.content_blocks, kept)
-    return unpack("\n".join(texts)).text
+    return unpack("\n".join(texts), read_ciphers=read_ciphers).text

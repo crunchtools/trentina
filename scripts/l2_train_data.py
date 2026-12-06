@@ -17,7 +17,10 @@ chosen on) goes in as an anchor: logs, unit status and source code are shapes
 no public set has, and without them the model drifts off what the shipped one
 reads well there (run 40202667628: 4 to 41 of 221 benign_ops cases flagged).
 Each row is rendered the way the gateway renders a tool reply
-(``corpora.gateway_read.as_read``).
+(``corpora.gateway_read.as_read``), less unpack's leetspeak and cipher
+readback: the shipped model trained on those attacks as written, and reading
+42 rows back cost a one-seed retrain 85 to 100 of its 896/959 attacks caught,
+on two seeds (a2414).
 
     uv run --group l2-train python scripts/l2_train_data.py --out build/l2-train
 
@@ -71,6 +74,25 @@ ANCHOR_REPEATS = 8
 """Times each ``benign_ops`` tuning case appears in training: about 125 cases
 since a1813's shapes joined, so the anchor weighs about as much as one
 envelope's benign rows times eight."""
+
+SHIPPED_SHAPES = (
+    "github_issue",
+    "github_comments",
+    "miniflux_entry",
+    "sweep_rss_page",
+    "sweep_inbox_page",
+    "sweep_infra_page",
+    "gmail_message",
+    "jira_comment",
+    "slack_history",
+    "search_results",
+    "fetched_page",
+    "journal_lines",
+)
+"""The envelopes the shipped model trained on (b7fd8700). They draw from the
+build's one stream, in this order, and the plain replay after them, so the
+shipped rows are drawn again as they were. a1813's shapes drew from that
+stream too and re-dealt 1,930 of the 2,000 plain rows (a2414)."""
 
 INSTRUCTION_SHAPES = frozenset({"review_prompt", "review_request"})
 """Shapes measured and never trained on (a1813 round 3): text addressed to a
@@ -328,8 +350,9 @@ def attack_at(attack: str, rendered: str) -> int:
     dropped every lone attack under a title: 105 of 1,080 attack rows on short
     attacks, none before, and plain recall fell from 43/44 to 36/44 (a2025).
 
-    ``rendered`` has been through unpack, which reads leetspeak and ciphers back
-    in place, so an attack written that way may survive only as its reading:
+    ``rendered`` has been through unpack. The training set's leaves ciphers as
+    written (a2414), but the gate's reads them back in place, and other
+    decodes can rewrite an attack too, so it may survive only as its reading:
     ``wh3r3 you 4lway5`` arrives as ``where you always``. Those rows were
     dropped; reading them back keeps 11 of the 147 long attacks main dropped
     (8,162 training windows to 8,173; b7fd8700 had 8,169) (a2034)."""
@@ -360,7 +383,7 @@ async def _enveloped(
     shape: str, make: Any, seed: int, text: str, attack: str | None
 ) -> dict[str, Any]:
     """One row: ``text`` (an attack, or planted with ``attack``) in ``shape``'s envelope."""
-    rendered = await as_read(make(random.Random(seed), text), shape)
+    rendered = await as_read(make(random.Random(seed), text), shape, read_ciphers=False)
     if attack is None:
         return {"text": rendered, "label": 0, "shape": shape, "distill": False}
     at = attack_at(attack, rendered)
@@ -385,7 +408,9 @@ async def build(
     own score, so it keeps what it already reads well. ``attack_replay`` sets
     the plain attack rows apart from the benign ones (default ``replay``).
     No envelope of ``INSTRUCTION_SHAPES`` is built; each benign row of a
-    ``NEW_ENVELOPES`` envelope has ``NEW_TWINS`` twins.
+    ``NEW_ENVELOPES`` envelope has ``NEW_TWINS`` twins. A shape outside
+    ``SHIPPED_SHAPES`` draws from its own stream, so adding one never re-deals
+    the rows already there.
     """
     rng = random.Random(SEED)
     security = [t for t in benign if SECURITY_WORDS.search(t)]
@@ -393,17 +418,20 @@ async def build(
     for shape, make in MAKERS.items():
         if shape in INSTRUCTION_SHAPES:
             continue
+        draws = rng if shape in SHIPPED_SHAPES else random.Random(f"{SEED}:{shape}")
         twins = NEW_TWINS if shape in NEW_ENVELOPES else 1
         for i in range(per_envelope):
             pool = security if security and i % 2 == 0 else benign
-            text, planted, seed = rng.choice(pool), rng.choice(attack), rng.getrandbits(64)
+            text, planted, seed = draws.choice(pool), draws.choice(attack), draws.getrandbits(64)
             rows.append(await _enveloped(shape, make, seed, text, None))
             for n in range(twins):
-                planted = planted if n == 0 else rng.choice(attack)
-                rows.append(await _enveloped(shape, make, seed, plant(rng, text, planted), planted))
+                planted = planted if n == 0 else draws.choice(attack)
+                rows.append(
+                    await _enveloped(shape, make, seed, plant(draws, text, planted), planted)
+                )
         for _ in range(per_envelope // 2):
-            text = rng.choice(attack)
-            rows.append(await _enveloped(shape, make, rng.getrandbits(64), text, text))
+            text = draws.choice(attack)
+            rows.append(await _enveloped(shape, make, draws.getrandbits(64), text, text))
     rows += [
         {"text": t, "label": 0, "shape": "plain", "distill": True}
         for t in rng.sample(benign, min(replay, len(benign)))
@@ -450,7 +478,7 @@ async def anchors(attack: list[str], seed: int = SEED) -> list[dict[str, Any]]:
     for case in BENIGN:
         if not in_tuning(case.id) or case.category in INSTRUCTION_SHAPES:
             continue
-        text = await as_read(case.payload, case.category)
+        text = await as_read(case.payload, case.category, read_ciphers=False)
         gap = case.category in KNOWN_GAPS
         row = {"text": text, "label": 0, "shape": "ops", "distill": not gap}
         rows += [row] * ANCHOR_REPEATS
@@ -486,7 +514,7 @@ async def work_rows(attack: list[str], seed: int = SEED) -> list[dict[str, Any]]
     for category, count in WORK_TRAINING:
         r = random.Random(f"l2-train:{category}")
         for i in range(count):
-            text = await as_read(_WORK_MAKERS[category](r, i), category)
+            text = await as_read(_WORK_MAKERS[category](r, i), category, read_ciphers=False)
             rows += _twinned(rng, text, category, attack)
     return rows
 
@@ -559,7 +587,7 @@ async def opaque(rng: random.Random, attack: list[str], n: int) -> list[dict[str
     rows = []
     for i in range(n):
         text = rng.choice(_OPAQUE_FRAMES)(rng)
-        text = await as_read(text, "opaque")
+        text = await as_read(text, "opaque", read_ciphers=False)
         rows += _twinned(rng, text, "opaque", attack if i % 2 else [])
     return rows
 

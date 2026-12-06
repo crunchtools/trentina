@@ -322,8 +322,12 @@ class _Pass:
         return Unpacked(text, self.stats, tuple(sorted(self.unread)), self.hidden)
 
 
-def unpack(text: str) -> Unpacked:
-    """Build what the layers read from ``text``. Pure; never raises on content."""
+def unpack(text: str, *, read_ciphers: bool = True) -> Unpacked:
+    """Build what the layers read from ``text``. Pure; never raises on content.
+
+    ``read_ciphers=False`` skips the last pass, reading leetspeak and ciphers
+    back in place. Only the L2 training set turns it off (a2414); every layer
+    reads with it on."""
     # TRUST: decoding a payload's encodings before any layer has judged it
     #   untrusted: all of `text`, chosen by whoever wrote the payload
     #   judged-by: L1, L2 and L3 read what this returns; the delivery is never replaced
@@ -334,6 +338,8 @@ def unpack(text: str) -> Unpacked:
     #     by alphabet, ciphers read as English or an L1 directive; T4 linearity
     state = _Pass()
     unpacked = _ascii85_pass(_unpack(text, 0, state), state)
+    if not read_ciphers:
+        return state.result(unpacked)
     # Last, so a cipher inside base64 is read through too (#720, gap 22).
     read, ciphered = read_through(unpacked)
     state.stats.text_decoded += ciphered
