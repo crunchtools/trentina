@@ -278,13 +278,18 @@ def document_hidden(results: Sequence[TransformRecord]) -> int:
 
 
 def hiding_briefing(removed: int) -> str | None:
-    """What L3 is told when conversion deleted hidden elements, or None."""
+    """What L3 is told when conversion deleted hidden elements, or None.
+
+    The fact, and no reading of it: a judge told why text gets hidden takes
+    that as a finding, and flags mail whose one hidden element is its inbox
+    preview line (#957, docs/benchmark.md). The hidden elements are not
+    delivered, so the agent never reads them.
+    """
     if not removed:
         return None
     return (
         f"This content was converted from HTML, an office file or a PDF to Markdown before "
         f"judging, and "
         f"the conversion removed {removed} element(s) hidden from a human "
-        f"reader, so you are not reading all of the original. Hiding text is "
-        f"a common way to address an agent without the reader noticing."
+        f"reader, so you are not reading all of the original."
     )
