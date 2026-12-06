@@ -1409,6 +1409,13 @@ of them, so benign encoded text passes and so do most attacks in them
 are decoded before L2 and unaffected. Gap 21 was then closed by #546: the
 unpack stage decodes all six before L2, so it reads their plain text.
 
+That model was replaced in 6.40.0 by the a2388 round's blend-1 soup
+(trentina#957, a2416), shipped on Scott's decision to cut false positives
+first: benign flags 6 of 146 (25 under the October model), envelope
+benign flags 28 of 760 (125), attacks 793 of 959 (896) and 328 of 399
+non-twin (359). It fails the recall bar and the envelope gate; both were
+overridden on his record, recall to be won back in later rounds.
+
 A blend that passes the gates is chosen on production shapes by
 constraint, not by best number: no shape may flag more often than under
 Horizon. The envelope gate is built from the same makers as the training

@@ -40,12 +40,12 @@
 #     -v ~/.local/share/trentina:/data:Z \
 #     quay.io/crunchtools/trentina
 
-# The shipped L2 model: Horizon fine-tuned on benign tool replies (#17),
-# trained and gated by the l2-train workflow (GHA run 40311268794, commit
-# b7fd870), a scratch image holding the ONNX export, its manifest, NOTICE and
-# training.json. This digest is the pipeline's build of it (6.34.0, from
-# scripts/l2-model/Containerfile), byte-identical in /model/ to the hand-signed
-# 02c8a8ff it replaces. Pinned by digest: a new model is a new
+# The shipped L2 model: Horizon fine-tuned on benign tool replies (#17), the
+# a2388 round's blend-1 soup (trentina#957), shipped in 6.40.0 on Scott's call
+# to cut false positives first though it fails the recall and envelope gates
+# (docs/benchmark.md). A scratch image holding the ONNX export, its manifest,
+# NOTICE and training.json, built and signed by the pipeline from
+# scripts/l2-model/Containerfile. Pinned by digest: a new model is a new
 # training round (docs/by-hand.md) and a change to this line, and to the same
 # line in scripts/l2-builder/Containerfile.
 FROM quay.io/crunchtools/trentina-l2-model@sha256:66caec2d226d75b4035dc1e6a1bb6cc84c388b823fec403c89aa1809c8a86026 AS l2-model
