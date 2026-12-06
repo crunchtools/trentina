@@ -15,17 +15,19 @@
 # builder stage from a registry sdlc allows. That image has no tar, so Python's
 # tarfile unpacks it.
 #
-# The export pinned below is the a2388 round's blend-1 soup (three seeds, trained
-# from commit 7831adc), shipped on Scott's decision to cut false positives first:
-# benign flags 6 of 146 (25 shipped before it) and envelope benign flags 28 of
-# 760 (125), at the cost of attack recall, 793 of 959 (896) and 328 of 399
-# non-twin (359), so it passes neither the recall bar nor the envelope gate.
+# The export pinned below is the a2429 round's blend-0.6 soup (three seeds, 60%
+# fine-tune and 40% base, trained from commit 7c2caa5), chosen over blend-1 by
+# the false-alarms-first rule: no benign count worse than the model it replaces
+# and more attacks caught. Benign flags 2 of 146 (6 before it), envelope benign
+# flags 15 of 760 (27), held-out benign 0 of 185 (0); attacks caught 812 of 959
+# (793) and 337 of 399 non-twin (328). It passes the envelope gate, which the
+# model before it failed. blend-1 caught 770 of 959 and did not qualify.
 # scripts/l2-model/export.json carries the same URL and checksum, and
 # tests/test_l2_model_image.py holds the two together.
 FROM quay.io/hummingbird/python:3.14-builder@sha256:df20744183ad6dcf65a5ff32409a2120892e3ce92c95bd736cb64ab66117f830 AS unpack
 USER 0
-ADD --checksum=sha256:e09055cce397482c7eb0611194896c93dbedabeb3822997531ebdb3dcadb39ac \
-    https://github.com/crunchtools/trentina/releases/download/v6.39.0/l2-export.tar /export.tar
+ADD --checksum=sha256:39d5b66190a3ce3a0d2868943a277433a0217ad232b74cd6045e3f8f3e1341d8 \
+    https://github.com/crunchtools/trentina/releases/download/v6.41.2/l2-export.tar /export.tar
 RUN python -m tarfile -e /export.tar /out
 
 FROM scratch
