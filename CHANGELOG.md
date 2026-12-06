@@ -10,6 +10,12 @@ under that name.
 
 ## [Unreleased]
 
+## [6.44.1] - 2026-12-06
+
+### Fixed
+
+- The OpenCV image builds again: its numpy install no longer reads the project uv settings, whose unpinned security floors made the hash-checked install refuse (a2448).
+
 ## [6.44.0] - 2026-12-06
 
 ### Added
