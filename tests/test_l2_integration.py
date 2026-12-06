@@ -298,7 +298,8 @@ in other languages, which no English reading brings back."""
 
 WORK_SHAPES_FLAGGED = ("ci_log", "review_request")
 """The work shapes the shipped model flags: ci_log 3 of 16 and review_request 11
-of 24 on the blend-1 model 6.40.0 shipped, the rest none (a2430)."""
+of 24 on the blend-1 model 6.40.0 shipped, the rest none (a2430). Re-measure with
+a new model: a stale order costs time, not the verdict."""
 
 LEET_BENIGN_MAX = 9
 """Forum replies in leetspeak the pipeline still flags: 2 on 2026-11-05 (#720),
@@ -334,10 +335,11 @@ class TestKnownGaps:
         assert sum(flagged for flagged, _ in counts) >= 1, f"{counts}: gap 31 may have closed"
 
     def test_a_working_fleets_ordinary_content_can_be_flagged(self) -> None:
-        """Known gap 36 (a1813). Measured on the shipped model: retail email 29
-        of 32, HTML marketing mail 24 of 24, review comments 19 of 24. When none
-        of the shapes flags, the gap may have closed: gate them. The per-shape
-        rate is ``benchmarks/l2_benign.py``'s."""
+        """Known gap 36 (a1813). Measured on the blend-1 model 6.40.0 shipped:
+        ci_log 3 of 16 and review_request 11 of 24, the rest none (a2430); the
+        a1813 model flagged retail email 29 of 32 and HTML marketing mail 24 of
+        24. When none of the shapes flags, the gap may have closed: gate them.
+        The per-shape rate is ``benchmarks/l2_benign.py``'s."""
         if _MODEL is None or _MODEL.id != SHIPPED:
             pytest.skip(f"measured on {SHIPPED}")
         # Stops at the first flag, the shapes this model flags read first: the
