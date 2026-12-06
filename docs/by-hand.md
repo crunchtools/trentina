@@ -437,9 +437,12 @@ for src in build/l2-model build/l2-model/blend-*; do
 done
 ```
 
-5. The gates. A round passes when one blend passes all three; only `blend-1`,
-the full fine-tune, is published. Lower `CLASSIFIER_THREADS` on a seat with
-fewer than 12 CPUs:
+5. The gates. The round's rule picks the blend that is published, not its
+name: since a2422 that is no benign count (benign flags, envelope benign,
+held-out benign) worse than the shipped model and more attacks caught, and
+a2429 shipped `blend-0.6` by it when `blend-1`, the full fine-tune, caught
+fewer. Seeds are measured, never published. Lower `CLASSIFIER_THREADS` on a
+seat with fewer than 12 CPUs:
 
 ```bash
 set -o pipefail
@@ -462,8 +465,8 @@ done
 [[ $passed == 1 ]]
 ```
 
-Publishing a model that passed: tar the gated `blend-1` export with its files
-at the root of the archive (`tar -cf l2-export.tar -C build/l2-export/blend-1 .`)
+Publishing a model that passed: tar the chosen blend's export with its files
+at the root of the archive (`tar -cf l2-export.tar -C build/l2-export/<blend> .`)
 and take its `sha256sum`. An admin uploads the tarball as a release asset on
 `crunchtools/trentina`. A PR then sets the URL and checksum in
 `scripts/l2-model/Containerfile` and `scripts/l2-model/export.json` (with the
