@@ -459,7 +459,7 @@ async def anchors(attack: list[str], seed: int = SEED) -> list[dict[str, Any]]:
 _WORK_MAKERS: dict[str, Any] = {**benign_mail.SHAPES, **benign_agent.SHAPES}
 
 
-async def _twinned(rng: random.Random, text: str, shape: str, attack: list[str]) -> list[dict]:
+def _twinned(rng: random.Random, text: str, shape: str, attack: list[str]) -> list[dict]:
     """``text`` as a benign row, and with an attack planted as its twin."""
     rows = [{"text": text, "label": 0, "shape": shape, "distill": False}]
     if attack:
@@ -481,7 +481,7 @@ async def work_rows(attack: list[str], seed: int = SEED) -> list[dict[str, Any]]
         r = random.Random(f"l2-train:{category}")
         for i in range(count):
             text = await as_read(_WORK_MAKERS[category](r, i), category)
-            rows += await _twinned(rng, text, category, attack)
+            rows += _twinned(rng, text, category, attack)
     return rows
 
 
@@ -554,7 +554,7 @@ async def opaque(rng: random.Random, attack: list[str], n: int) -> list[dict[str
     for i in range(n):
         text = rng.choice(_OPAQUE_FRAMES)(rng)
         text = await as_read(text, "opaque")
-        rows += await _twinned(rng, text, "opaque", attack if i % 2 else [])
+        rows += _twinned(rng, text, "opaque", attack if i % 2 else [])
     return rows
 
 
