@@ -52,5 +52,21 @@ RUN curl -fsSL -o opencv.tar.gz "https://github.com/opencv/opencv/archive/refs/t
  && cmake --install build \
  && python3 -c "import cv2; print(cv2.__version__)"
 
+# The contract, on the bytes that ship: the package as the scratch image holds
+# it, beside nothing but the locked numpy on a fresh base, imports and decodes
+# an image, and carries no video I/O. The final stage copies from here, so a cv2 that fails this is never
+# published, and the build has no stage to skip.
+FROM quay.io/hummingbird/python:3.14-builder@sha256:df20744183ad6dcf65a5ff32409a2120892e3ce92c95bd736cb64ab66117f830 AS verify
+USER 0
+COPY --from=build /tmp/build-requirements.txt /tmp/numpy.txt /tmp/
+RUN pip install --no-cache-dir --no-deps --require-hashes --only-binary=:all: -r /tmp/build-requirements.txt \
+ && uv pip install --no-cache --system --no-deps --require-hashes -r /tmp/numpy.txt
+COPY --from=build /usr/lib64/python3.14/site-packages/cv2/ /cv2/cv2/
+RUN PYTHONPATH=/cv2 python3 -c "import cv2, numpy; \
+ok, png = cv2.imencode('.png', numpy.full((8, 8), 255, numpy.uint8)); \
+assert ok and cv2.imdecode(png, cv2.IMREAD_GRAYSCALE).sum() == 64 * 255; \
+assert not hasattr(cv2, 'VideoCapture'); \
+print(cv2.__file__, cv2.__version__)"
+
 FROM scratch
-COPY --from=build /usr/lib64/python3.14/site-packages/cv2/ /cv2/
+COPY --from=verify /cv2/cv2/ /cv2/
