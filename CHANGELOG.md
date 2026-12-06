@@ -10,6 +10,16 @@ under that name.
 
 ## [Unreleased]
 
+## [6.41.0] - 2026-12-06
+
+### Changed
+
+- The gateway now runs the new low-false-alarm attack-detection model, which flags far less ordinary tool output (6 of 146 benign replies, down from 25) at the cost of catching fewer attacks for now.
+
+### Security
+
+- The L2 model export tooling now pins filelock 4.3.0, matching the main lockfile, so pip-audit reports no advisories against either.
+
 ## [6.40.0] - 2026-12-06
 
 ### Changed
