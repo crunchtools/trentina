@@ -501,3 +501,14 @@ containerfile = "scripts/l2-model/Containerfile"
 context = "scripts/l2-model"
 boot = "none"
 boot-none-reason = "Data-only scratch image holding the ONNX export; there is nothing to run. Its gates are the training round's and tests/test_l2_integration.py, which loads it in the gateway image."
+
+# OpenCV's cv2 package, a data-only scratch image built from the root
+# Containerfile's `opencv` recipe and published as
+# quay.io/crunchtools/trentina-opencv by the same image and promote jobs, so a
+# pull request copies it by digest instead of compiling it (a2430).
+[[tool.sdlc.images]]
+name = "trentina-opencv"
+containerfile = "scripts/opencv/Containerfile"
+context = "."
+boot = "none"
+boot-none-reason = "Data-only scratch image holding the cv2 package; there is nothing to run. Its build imports cv2, and tests/test_unpack_ocr.py runs it in the gateway image."

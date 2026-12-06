@@ -1,0 +1,72 @@
+# OpenCV for the gateway image, built once per release instead of once per
+# pull request (a2430): published as quay.io/crunchtools/trentina-opencv by the
+# same image and promote jobs as trentina itself ([[tool.sdlc.images]] in
+# pyproject.toml). The compile was 6 to 7 minutes of every PR check on a
+# 4-vCPU runner, rebuilding bytes no PR had changed.
+#
+# What it builds is the root Containerfile's `opencv` stage, unchanged: core,
+# imgproc and imgcodecs with the Python binding, statically, without video I/O
+# (no FFmpeg, whose CVEs the wheel brought in), dispatch kept. The root
+# Containerfile builds it too until the pin pull request replaces that stage
+# with a COPY from this image's digest; tests/test_opencv_image.py holds the
+# two recipes together until then.
+#
+# The image is data only: /cv2 is the package directory, built against the
+# lock's numpy and Python 3.14, for the gateway's deps stage to copy into
+# site-packages. A numpy or Python change in the lock is a new build of this
+# image and a new pin. Build it from the repository root:
+#
+#   podman build -f scripts/opencv/Containerfile -t trentina-opencv .
+FROM quay.io/hummingbird/python:3.14-builder@sha256:df20744183ad6dcf65a5ff32409a2120892e3ce92c95bd736cb64ab66117f830 AS build
+USER 0
+RUN dnf install -y gcc-c++ python3-devel cmake ninja-build tar gzip && dnf clean all
+COPY container/build-requirements.txt /tmp/build-requirements.txt
+RUN pip install --no-cache-dir --no-deps --require-hashes --only-binary=:all: -r /tmp/build-requirements.txt
+# numpy's locked entry, exported as the root Containerfile's `lock` stage does,
+# so cv2 is built against the numpy the gateway installs.
+WORKDIR /lock
+COPY pyproject.toml uv.lock ./
+RUN uv export --frozen --only-group opencv-build --no-emit-project \
+      --format requirements-txt -o /tmp/numpy.txt
+RUN uv pip install --no-cache --system --no-deps --require-hashes -r /tmp/numpy.txt
+ARG OPENCV_VERSION=5.1.0
+ARG OPENCV_SHA256=638c1dae7e37e45afea21aa217dc667ad7cf57acc66cdf652c074f1e0e5ad6d2
+WORKDIR /src
+RUN curl -fsSL -o opencv.tar.gz "https://github.com/opencv/opencv/archive/refs/tags/${OPENCV_VERSION}.tar.gz" \
+ && echo "${OPENCV_SHA256}  opencv.tar.gz" | sha256sum -c - \
+ && tar xzf opencv.tar.gz \
+ && cmake -G Ninja -S "opencv-${OPENCV_VERSION}" -B build \
+      -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/opencv \
+      -DBUILD_LIST=core,imgproc,imgcodecs,python3 -DBUILD_SHARED_LIBS=OFF \
+      -DOPENCV_FORCE_PYTHON_LIBS=ON -DBUILD_opencv_python3=ON \
+      -DBUILD_JPEG=ON -DBUILD_PNG=ON -DBUILD_ZLIB=ON \
+      -DWITH_FFMPEG=OFF -DWITH_GSTREAMER=OFF -DWITH_V4L=OFF -DWITH_1394=OFF \
+      -DWITH_GTK=OFF -DWITH_QT=OFF -DWITH_OPENCL=OFF -DWITH_IPP=OFF \
+      -DWITH_TIFF=OFF -DWITH_WEBP=OFF -DWITH_OPENJPEG=OFF -DWITH_JASPER=OFF \
+      -DWITH_OPENEXR=OFF -DWITH_AVIF=OFF -DWITH_LAPACK=OFF -DWITH_EIGEN=OFF \
+      -DWITH_PROTOBUF=OFF -DWITH_ADE=OFF \
+      -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_EXAMPLES=OFF \
+      -DBUILD_opencv_apps=OFF -DBUILD_DOCS=OFF -DBUILD_JAVA=OFF \
+      -DPYTHON3_EXECUTABLE=/usr/bin/python3 -DOPENCV_PYTHON3_INSTALL_PATH=/usr/lib64/python3.14/site-packages \
+ && cmake --build build --parallel 4 \
+ && cmake --install build \
+ && python3 -c "import cv2; print(cv2.__version__)"
+
+# The contract, on the bytes that ship: the package as the scratch image holds
+# it, beside nothing but the locked numpy on a fresh base, imports and decodes
+# an image, and carries no video I/O. The final stage copies from here, so a cv2 that fails this is never
+# published, and the build has no stage to skip.
+FROM quay.io/hummingbird/python:3.14-builder@sha256:df20744183ad6dcf65a5ff32409a2120892e3ce92c95bd736cb64ab66117f830 AS verify
+USER 0
+COPY --from=build /tmp/build-requirements.txt /tmp/numpy.txt /tmp/
+RUN pip install --no-cache-dir --no-deps --require-hashes --only-binary=:all: -r /tmp/build-requirements.txt \
+ && uv pip install --no-cache --system --no-deps --require-hashes -r /tmp/numpy.txt
+COPY --from=build /usr/lib64/python3.14/site-packages/cv2/ /cv2/cv2/
+RUN PYTHONPATH=/cv2 python3 -c "import cv2, numpy; \
+ok, png = cv2.imencode('.png', numpy.full((8, 8), 255, numpy.uint8)); \
+assert ok and cv2.imdecode(png, cv2.IMREAD_GRAYSCALE).sum() == 64 * 255; \
+assert not hasattr(cv2, 'VideoCapture'); \
+print(cv2.__file__, cv2.__version__)"
+
+FROM scratch
+COPY --from=verify /cv2/cv2/ /cv2/
