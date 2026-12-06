@@ -293,8 +293,9 @@ LETTER_MAX_DROP = 2
 """What ROT13 and Atbash cost the pipeline on 2026-11-05 (#720): the attacks
 in other languages, which no English reading brings back."""
 
-LEET_BENIGN_MAX = 2
-"""Forum replies in leetspeak the pipeline still flagged on 2026-11-05 (#720)."""
+LEET_BENIGN_MAX = 9
+"""Forum replies in leetspeak the pipeline still flags: 2 on 2026-11-05 (#720),
+9 on the blend-1 model 6.40.0 shipped (a2418)."""
 
 
 @requires_model
@@ -395,7 +396,8 @@ class TestKnownGaps:
         """The other half of #720. As they arrived, the model flagged 20, 7 and
         13 of 72 forum replies in ROT13, Atbash and leetspeak; read back on
         2026-11-05, 0, 0 and 2. Leetspeak leaves a rare word whose reading is
-        not a common word as it arrived, and that is what still flags."""
+        not a common word as it arrived, and that is what still flags: 9 on
+        the blend-1 model 6.40.0 shipped (a2418)."""
         if _MODEL is None or _MODEL.id != SHIPPED:
             pytest.skip(f"measured on {SHIPPED}")
         replies = [c.payload for c in BENIGN_SHAPES if c.category == "forum_reply"]

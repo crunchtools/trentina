@@ -467,6 +467,9 @@ at the root of the archive (`tar -cf l2-export.tar -C build/l2-export/blend-1 .`
 and take its `sha256sum`. An admin uploads the tarball as a release asset on
 `crunchtools/trentina`. A PR then sets the URL and checksum in
 `scripts/l2-model/Containerfile` and `scripts/l2-model/export.json` (with the
-sha256 of the round's `training.json`); tests hold the two together. The next
+sha256 of the round's `training.json`), and names that `training.json` sha256
+on the `# shipped-training-sha256:` line of `scripts/l2-constraints.txt`,
+checking the transformers pin there is the one the round trained and exported
+with; tests hold the three together. The next
 trentina release builds and signs `quay.io/crunchtools/trentina-l2-model`; a
 second PR repins its digest in `Containerfile` and `scripts/l2-builder/Containerfile`.
