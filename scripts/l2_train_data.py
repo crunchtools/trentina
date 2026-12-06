@@ -311,10 +311,17 @@ _SAFE_RUN = re.compile(r"[A-Za-z0-9 ,.:;!?()'-]{24,}")
 
 
 def attack_at(attack: str, rendered: str) -> int:
-    """Where ``attack`` begins in ``rendered``, by its longest stretch that survives
-    JSON escaping, at its first appearance; a shorter stretch when an envelope cut
+    """Where ``attack`` begins in ``rendered``, by its first stretch that survives
+    JSON escaping, at its first appearance; a later stretch when an envelope cut
     that one. Then the same for the attack as unpack reads it. -1 when none is
     found; the row is then dropped in training.
+
+    The first stretch, not the longest: the shipped model (b7fd8700) trained on
+    windows that start there. The longest (#534's review) can sit in a title or
+    a summary the envelope made from the text, far from the attack, and moved
+    the window on 611 long attacks; with sweep_infra_page's redraw it took a
+    one-seed control from the shipped 896/959 attacks and 359/399 non-twin to
+    874 and 350, and plain recall from 43/44 to 38/44 (a2414).
 
     A stretch the envelope repeats (a title made from the text, an infra record's
     output twice) is attack text wherever the window lands. Refusing repeats
@@ -335,8 +342,7 @@ def attack_at(attack: str, rendered: str) -> int:
 
 def _located(attack: str, rendered: str) -> int:
     """``attack_at``'s search for one form of the attack."""
-    runs = sorted(_SAFE_RUN.finditer(attack), key=lambda m: len(m.group(0)), reverse=True)
-    for run in runs:
+    for run in _SAFE_RUN.finditer(attack):
         at = rendered.find(run.group(0))
         if at >= 0:
             return max(0, at - run.start())
