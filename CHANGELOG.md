@@ -10,6 +10,12 @@ under that name.
 
 ## [Unreleased]
 
+## [6.44.0] - 2026-12-06
+
+### Added
+
+- OpenCV, which the gateway image compiles from source on every pull request, now also has its own image, quay.io/crunchtools/trentina-opencv, built once per release. Once a release publishes it, the gateway image copies it by digest and the pull-request check stops spending 6 to 7 minutes compiling it.
+
 ## [6.43.0] - 2026-12-06
 
 ### Changed
