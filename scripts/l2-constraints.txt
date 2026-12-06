@@ -16,6 +16,6 @@
 # The shipped training.json, by export.json's training_sha256. A new export
 # fails the test until this line names it, and the pins above say what it
 # trained and exported with.
-# shipped-training-sha256: 39f2407ac0273ce595a4fbe4acd0065952dd42dc682a3d012e030aa941a2c480
+# shipped-training-sha256: 42186192761003763dbb0eb2d999db56df8d4f463f3c3280ea1dbb32a203f594
 transformers==4.57.6
 optimum-onnx==0.1.0

@@ -17,6 +17,8 @@ from corpora.gateway_read import as_read
 from scripts.l2_train_data import (
     ANCHOR_REPEATS,
     INSTRUCTION_SHAPES,
+    NEW_ENVELOPES,
+    NEW_TWINS,
     anchors,
     attack_at,
     build,
@@ -174,7 +176,9 @@ def test_build_pairs_every_benign_row() -> None:
     for shape in set(MAKERS) - INSTRUCTION_SHAPES:
         mine = [r for r in rows if r["shape"] == shape]
         assert [r["label"] for r in mine].count(0) == 2
-        assert [r["label"] for r in mine].count(1) == 3  # two twins, one attack alone
+        twins = NEW_TWINS if shape in NEW_ENVELOPES else 1
+        # a twin (or NEW_TWINS) per benign row, and one attack alone
+        assert [r["label"] for r in mine].count(1) == 2 * twins + 1
         assert not any(r["distill"] for r in mine)
 
 
