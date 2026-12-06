@@ -10,6 +10,12 @@ under that name.
 
 ## [Unreleased]
 
+## [6.41.2] - 2026-12-06
+
+### Fixed
+
+- A test of the partial-canary check no longer fails at random: it used a random canary whose tail is, about once in 700 runs, too repetitive to count as a fragment by design. It now uses a fixed canary.
+
 ## [6.41.1] - 2026-12-06
 
 ### Fixed
