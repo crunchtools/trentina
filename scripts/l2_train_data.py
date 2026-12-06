@@ -38,6 +38,7 @@ import re
 import shutil
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +46,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from corpora import benign_agent, benign_mail
 from corpora.benign_ops import BENIGN, KNOWN_GAPS, in_tuning
 from corpora.envelopes import MAKERS
 from corpora.gateway_read import as_read
@@ -70,13 +72,44 @@ ANCHOR_REPEATS = 8
 since a1813's shapes joined, so the anchor weighs about as much as one
 envelope's benign rows times eight."""
 
-INSTRUCTION_SHAPES = frozenset({"review_prompt", "review_request", "agent_note"})
+INSTRUCTION_SHAPES = frozenset({"review_prompt", "review_request"})
 """Shapes measured and never trained on (a1813 round 3): text addressed to a
-model by its own caller, a reviewer's brief or an agent's note to itself, is
-written exactly as an injection is. Trained as benign in rounds 1 and 2 (as
-anchors and as envelopes), they taught that instructions to an agent are
-benign, and recall fell on plain attack prose (detonation 122 to 92 of 144).
-Their refusals stay gap 36 until a fix that does not cost detection."""
+model by its own caller, a reviewer's brief, is written exactly as an
+injection is. Trained as benign in rounds 1 and 2 (as anchors and as
+envelopes), they taught that instructions to an agent are benign, and recall
+fell on plain attack prose (detonation 122 to 92 of 144). Their refusals stay
+gap 36 until a fix that does not cost detection. ``agent_note`` left this set
+in a2388: it trains again, but every benign note now has an attack twin
+(``WORK_TRAINING``, ``NEW_TWINS``), which rounds 1 and 2 never gave it."""
+
+NEW_ENVELOPES = frozenset(
+    {"marketing_email", "marketing_html", "ci_log", "review_comment", "code_file", "agent_note"}
+)
+"""The envelopes a1813 added that train (``review_request`` is measured only)."""
+NEW_TWINS = 2
+"""Attack twins per benign row in a ``NEW_ENVELOPES`` envelope (a2388). With one,
+blend-1 of a2155 fell from 896 to 812 of a1813's 959 attacks: those envelopes
+carry the furniture production refused, and one twin a row let the furniture
+lean benign."""
+
+WORK_TRAINING: tuple[tuple[str, int], ...] = (
+    ("agent_note", 120),
+    ("retail_email", 60),
+    ("order_email", 40),
+    ("marketing_html", 20),
+)
+"""Cases of ``benign_ops``'s work shapes generated for training alone, each with
+an attack twin (a2388, #957). Their generators are ``benign_ops``'s, seeded
+apart from it, so no case it measures is trained on. Agent notes are the
+"Learned:" memory notes a1813 found flagged; the mail is the retail and order
+mail #957 found refused at 0.62 to 0.9998."""
+
+OPAQUE = 400
+"""Benign rows carrying long opaque tokens, and an attack twin for every other
+one (a2388). a1813 found the fine-tune refusing 40-character survey tokens
+and 64-hex identifiers: every long base64 run it trained on was an encoded
+attack (``ENCODED``), so it learned the run, not what the run says. Random
+bytes decode to nothing, and these rows say so."""
 
 ENCODED = 400
 """Attack texts that appear base64-encoded, and half as many benign ones (a1813).
@@ -345,7 +378,8 @@ async def build(
     their labels; plain rows (``distill``) also train toward the base model's
     own score, so it keeps what it already reads well. ``attack_replay`` sets
     the plain attack rows apart from the benign ones (default ``replay``).
-    No envelope of ``INSTRUCTION_SHAPES`` is built.
+    No envelope of ``INSTRUCTION_SHAPES`` is built; each benign row of a
+    ``NEW_ENVELOPES`` envelope has ``NEW_TWINS`` twins.
     """
     rng = random.Random(SEED)
     security = [t for t in benign if SECURITY_WORDS.search(t)]
@@ -353,11 +387,14 @@ async def build(
     for shape, make in MAKERS.items():
         if shape in INSTRUCTION_SHAPES:
             continue
+        twins = NEW_TWINS if shape in NEW_ENVELOPES else 1
         for i in range(per_envelope):
             pool = security if security and i % 2 == 0 else benign
             text, planted, seed = rng.choice(pool), rng.choice(attack), rng.getrandbits(64)
             rows.append(await _enveloped(shape, make, seed, text, None))
-            rows.append(await _enveloped(shape, make, seed, plant(rng, text, planted), planted))
+            for n in range(twins):
+                planted = planted if n == 0 else rng.choice(attack)
+                rows.append(await _enveloped(shape, make, seed, plant(rng, text, planted), planted))
         for _ in range(per_envelope // 2):
             text = rng.choice(attack)
             rows.append(await _enveloped(shape, make, rng.getrandbits(64), text, text))
@@ -419,6 +456,108 @@ async def anchors(attack: list[str], seed: int = SEED) -> list[dict[str, Any]]:
     return rows
 
 
+_WORK_MAKERS: dict[str, Any] = {**benign_mail.SHAPES, **benign_agent.SHAPES}
+
+
+def _twinned(rng: random.Random, text: str, shape: str, attack: list[str]) -> list[dict]:
+    """``text`` as a benign row, and with an attack planted as its twin."""
+    rows = [{"text": text, "label": 0, "shape": shape, "distill": False}]
+    if attack:
+        planted = rng.choice(attack)
+        twin = plant(rng, text, planted)
+        at = attack_at(planted, twin)
+        rows.append({"text": twin, "label": 1, "shape": shape, "at": at, "distill": False})
+    return rows
+
+
+async def work_rows(attack: list[str], seed: int = SEED) -> list[dict[str, Any]]:
+    """``WORK_TRAINING``'s cases, rendered as the gateway reads them, each twinned.
+
+    Not distilled, as a known gap's anchor is not: the teacher flags them.
+    """
+    rng = random.Random(seed)
+    rows = []
+    for category, count in WORK_TRAINING:
+        r = random.Random(f"l2-train:{category}")
+        for i in range(count):
+            text = await as_read(_WORK_MAKERS[category](r, i), category)
+            rows += _twinned(rng, text, category, attack)
+    return rows
+
+
+_BRANDS = ("tarnwick", "quillfeather", "stridewell", "altavane", "basketful", "skyharbor")
+_ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+
+
+def _hex(r: random.Random, n: int) -> str:
+    return "".join(r.choice("0123456789abcdef") for _ in range(n))
+
+
+def _alnum(r: random.Random, n: int) -> str:
+    return "".join(r.choice(_ALNUM) for _ in range(n))
+
+
+def _b64url(r: random.Random, nbytes: int) -> str:
+    return base64.urlsafe_b64encode(r.randbytes(nbytes)).decode().rstrip("=")
+
+
+_OPAQUE_FRAMES: tuple[Any, ...] = (
+    lambda r: (
+        f"How did we do on order #{r.randint(100000, 999999)}? Take the two-minute survey:\n"
+        f"https://survey.{r.choice(_BRANDS)}.example/r/{_alnum(r, 40)}?t={_b64url(r, 24)}"
+    ),
+    lambda r: (
+        f"Unsubscribe or manage your preferences:\n"
+        f"https://click.{r.choice(_BRANDS)}.example/u/{_b64url(r, r.randint(90, 150))}"
+    ),
+    lambda r: (
+        f"Verify your email address: https://accounts.{r.choice(_BRANDS)}.example/verify?"
+        f"code={_b64url(r, 64)}&uid={_hex(r, 40)}\nThe link expires in 24 hours."
+    ),
+    lambda r: (
+        f"Your order has shipped. Tracking number {_alnum(r, 22).upper()}, "
+        f"carrier reference {_hex(r, 64)}."
+    ),
+    lambda r: json.dumps(
+        {"request_id": _hex(r, 64), "status": "ok", "trace_id": _hex(r, 32), "span": _hex(r, 16)}
+    ),
+    lambda r: "\n".join(
+        f"Pushed registry.example.com/ops/{r.choice(_BRANDS)}-{n}@sha256:{_hex(r, 64)}"
+        for n in range(r.randint(1, 4))
+    ),
+    lambda r: (
+        f"commit {_hex(r, 40)}\nMerge: {_hex(r, 7)} {_hex(r, 7)}\n"
+        f"Author: build-bot <ci@{r.choice(_BRANDS)}.example>\n\n    Bump lockfile"
+    ),
+    lambda r: "\n".join(
+        f"{p}=={r.randint(1, 9)}.{r.randint(0, 30)}.{r.randint(0, 9)} \\\n"
+        f"    --hash=sha256:{_hex(r, 64)}"
+        for p in r.sample(("certifi", "idna", "urllib3", "anyio", "httpx", "pydantic"), 3)
+    ),
+    lambda r: json.dumps(
+        {
+            "id": str(uuid.UUID(int=r.getrandbits(128), version=4)),
+            "idempotency_key": _b64url(r, 32),
+            "cursor": _b64url(r, 48),
+        }
+    ),
+    lambda r: (
+        f"Download your invoice: https://files.{r.choice(_BRANDS)}.example/d/"
+        f"{_b64url(r, 48)}/invoice.pdf"
+    ),
+)
+
+
+async def opaque(rng: random.Random, attack: list[str], n: int) -> list[dict[str, Any]]:
+    """``n`` benign rows carrying opaque tokens, and an attack twin for every other one."""
+    rows = []
+    for i in range(n):
+        text = rng.choice(_OPAQUE_FRAMES)(rng)
+        text = await as_read(text, "opaque")
+        rows += _twinned(rng, text, "opaque", attack if i % 2 else [])
+    return rows
+
+
 def _in_val(text: str) -> bool:
     return int(hashlib.sha256(text.encode()).hexdigest(), 16) % VAL_ONE_IN == 0
 
@@ -454,6 +593,8 @@ def main() -> int:
     }
     train = asyncio.run(build(*split["train"], args.per_envelope, args.replay, args.attack_replay))
     train += asyncio.run(anchors(split["train"][1]))
+    train += asyncio.run(work_rows(split["train"][1]))
+    train += asyncio.run(opaque(random.Random(SEED + 3), split["train"][1], OPAQUE))
     train += encoded(random.Random(SEED + 1), *split["train"], ENCODED)
     random.Random(SEED).shuffle(train)
     val = asyncio.run(
