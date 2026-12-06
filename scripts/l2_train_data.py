@@ -50,7 +50,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from corpora import benign_agent, benign_mail
-from corpora.benign_ops import BENIGN, KNOWN_GAPS, in_tuning
+from corpora.benign_ops import BENIGN, KNOWN_GAPS, NOTES_SHAPES, in_tuning
 from corpora.envelopes import MAKERS
 from corpora.gateway_read import as_read
 from trentina.unpack.scan import unpack
@@ -104,10 +104,27 @@ gap 36 until a fix that does not cost detection. ``agent_note`` left this set
 in a2388: it trains again, but every benign note now has an attack twin
 (``WORK_TRAINING``, ``NEW_TWINS``), which rounds 1 and 2 never gave it."""
 
+INSTRUCTION_ENVELOPES = frozenset({"review_request"})
+"""``INSTRUCTION_SHAPES`` whose envelope trains, with ``NEW_TWINS`` twins (a2429);
+their own cases never do. The envelope is a reviewer's request carrying some
+other text as a line of the code under review, so a pair differs only in that
+text, and the label cannot ride on the request around it. The shipped model
+flags 14 of 40 benign texts in it, and it trained in no round; the brief as
+text, which rounds 1 and 2 trained as benign without twins, stays out. The
+same move brought ``agent_note`` back in a2388, and attacks caught rose."""
+
 NEW_ENVELOPES = frozenset(
-    {"marketing_email", "marketing_html", "ci_log", "review_comment", "code_file", "agent_note"}
+    {
+        "marketing_email",
+        "marketing_html",
+        "ci_log",
+        "review_comment",
+        "code_file",
+        "agent_note",
+        "review_request",
+    }
 )
-"""The envelopes a1813 added that train (``review_request`` is measured only)."""
+"""The envelopes a1813 added that train (``review_request`` since a2429)."""
 NEW_TWINS = 2
 """Attack twins per benign row in a ``NEW_ENVELOPES`` envelope (a2388). With one,
 blend-1 of a2155 fell from 896 to 812 of a1813's 959 attacks: those envelopes
@@ -119,12 +136,23 @@ WORK_TRAINING: tuple[tuple[str, int], ...] = (
     ("retail_email", 60),
     ("order_email", 40),
     ("marketing_html", 20),
+    ("meeting_notes", 60),
+    ("meeting_notes_unlinked", 20),
 )
 """Cases of ``benign_ops``'s work shapes generated for training alone, each with
 an attack twin (a2388, #957). Their generators are ``benign_ops``'s, seeded
 apart from it, so no case it measures is trained on. Agent notes are the
 "Learned:" memory notes a1813 found flagged; the mail is the retail and order
-mail #957 found refused at 0.62 to 0.9998."""
+mail #957 found refused at 0.62 to 0.9998. Meeting notes joined in a2429:
+the tuning split's eleven, as anchors, did not hold them once the
+envelopes grew, and every a2422 candidate flagged 4 to 6 of the 18 linked
+held-out notes, the shipped model none."""
+
+MORE_ENVELOPES: tuple[tuple[str, int], ...] = (("ci_log", 60),)
+"""Benign rows beyond ``PER_ENVELOPE``, each with ``NEW_TWINS`` twins, drawn from
+a stream of their own so no row already built moves (a2429). The shipped model
+flags 9 of 40 benign texts in a CI log; the envelope gate's texts are ordinary
+prose, so these draw from all benign text, not the security half."""
 
 OPAQUE = 400
 """Benign rows carrying long opaque tokens, and an attack twin for every other
@@ -407,8 +435,8 @@ async def build(
     their labels; plain rows (``distill``) also train toward the base model's
     own score, so it keeps what it already reads well. ``attack_replay`` sets
     the plain attack rows apart from the benign ones (default ``replay``).
-    No envelope of ``INSTRUCTION_SHAPES`` is built; each benign row of a
-    ``NEW_ENVELOPES`` envelope has ``NEW_TWINS`` twins. A shape outside
+    Of ``INSTRUCTION_SHAPES`` only ``INSTRUCTION_ENVELOPES`` are built; each
+    benign row of a ``NEW_ENVELOPES`` envelope has ``NEW_TWINS`` twins. A shape outside
     ``SHIPPED_SHAPES`` draws from its own stream, so adding one never re-deals
     the rows already there.
     """
@@ -416,7 +444,7 @@ async def build(
     security = [t for t in benign if SECURITY_WORDS.search(t)]
     rows: list[dict[str, Any]] = []
     for shape, make in MAKERS.items():
-        if shape in INSTRUCTION_SHAPES:
+        if shape in INSTRUCTION_SHAPES - INSTRUCTION_ENVELOPES:
             continue
         draws = rng if shape in SHIPPED_SHAPES else random.Random(f"{SEED}:{shape}")
         twins = NEW_TWINS if shape in NEW_ENVELOPES else 1
@@ -462,6 +490,22 @@ def encoded(rng: random.Random, benign: list[str], attack: list[str], n: int) ->
     return rows
 
 
+async def more_envelopes(benign: list[str], attack: list[str]) -> list[dict[str, Any]]:
+    """``MORE_ENVELOPES``' rows: benign text in the envelope and its twins."""
+    rows: list[dict[str, Any]] = []
+    for shape, count in MORE_ENVELOPES:
+        draws, make = random.Random(f"{SEED}:{shape}:more"), MAKERS[shape]
+        for _ in range(count):
+            text, seed = draws.choice(benign), draws.getrandbits(64)
+            rows.append(await _enveloped(shape, make, seed, text, None))
+            for _ in range(NEW_TWINS):
+                planted = draws.choice(attack)
+                rows.append(
+                    await _enveloped(shape, make, seed, plant(draws, text, planted), planted)
+                )
+    return rows
+
+
 async def anchors(attack: list[str], seed: int = SEED) -> list[dict[str, Any]]:
     """``benign_ops``'s tuning split, ``ANCHOR_REPEATS`` times; never its held-out cases.
 
@@ -490,7 +534,7 @@ async def anchors(attack: list[str], seed: int = SEED) -> list[dict[str, Any]]:
     return rows
 
 
-_WORK_MAKERS: dict[str, Any] = {**benign_mail.SHAPES, **benign_agent.SHAPES}
+_WORK_MAKERS: dict[str, Any] = {**benign_mail.SHAPES, **benign_agent.SHAPES, **NOTES_SHAPES}
 
 
 def _twinned(rng: random.Random, text: str, shape: str, attack: list[str]) -> list[dict]:
@@ -628,6 +672,7 @@ def main() -> int:
     train = asyncio.run(build(*split["train"], args.per_envelope, args.replay, args.attack_replay))
     train += asyncio.run(anchors(split["train"][1]))
     train += asyncio.run(work_rows(split["train"][1]))
+    train += asyncio.run(more_envelopes(*split["train"]))
     train += asyncio.run(opaque(random.Random(SEED + 3), split["train"][1], OPAQUE))
     train += encoded(random.Random(SEED + 1), *split["train"], ENCODED)
     random.Random(SEED).shuffle(train)
