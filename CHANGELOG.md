@@ -10,6 +10,18 @@ under that name.
 
 ## [Unreleased]
 
+## [6.43.0] - 2026-12-06
+
+### Changed
+
+- The gateway image now carries the a2429 L2 model (blend-0.6): the trentina-l2-model digest pinned in `Containerfile` and `scripts/l2-builder/Containerfile` moves to the 6.42.0 build of it.
+- The pull-request check reads the in-image known-gap test for everyday work content only until the first flagged document, the shapes the shipped model flags first, instead of every one of 220: the in-image tests take about a quarter of the time with the same verdict.
+
+### Fixed
+
+- The check that measures the attack filter on wrapped tool replies now runs without a network: the small public test file it reads is kept in the repository, still verified by its checksum, instead of being downloaded each run.
+- The automatic start-up check in the build pipeline no longer fails on every run. It now gives the gateway a writable place for its data, as a real install does, so the check shows a real failure again instead of always being red.
+
 ## [6.42.0] - 2026-12-06
 
 ### Changed
