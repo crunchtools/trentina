@@ -1383,3 +1383,9 @@ check = "copy_paste_detection"
 path = "src/trentina/gateway/profile_extends.py"
 justification = "_resolve_base matches federation_keys._checked_claims, and resolve matches schema_compact._compact and evasion._corrected, on statement shape only: a run of guard-and-raise checks, then a build and a return. One validates a profile base, the others a JWT's claims, a JSON schema and a word. Nothing is shared but the shape (a2248)."
 classification = "by_design"
+
+[[exceptions]]
+check = "absolute_paths"
+path = "pyproject.toml"
+justification = "The container-smoke env (a2437) names paths inside the image under test, where the gateway keeps its state when nothing is mounted. They are never paths on the machine running the check."
+classification = "by_design"
