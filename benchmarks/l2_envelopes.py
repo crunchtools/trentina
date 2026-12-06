@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import io
 import json
 import random
@@ -51,18 +52,31 @@ DEEPSET_TEST = (
     f"{DEEPSET_REVISION}/data/test-00000-of-00001-701d16158af87368.parquet"
 )
 DEEPSET_TEST_SHA256 = "39ac797cabc157eeed58435a08593b2952bb6cb16fc394a2d383f447cc7b246e"
+DEEPSET_VENDORED = Path(__file__).resolve().parent / "data" / "deepset-test-4f61ecb038e9.parquet"
+"""The same file, in the tree (11 KB, Apache-2.0), so the gate runs offline (a2429):
+a scorer with no network read nothing and wrote no scores. Hash-checked like a
+download, and fetched into ``CACHE_DIR`` if it is missing or changed."""
 
 
 def deepset_test() -> tuple[list[str], list[str]]:
     """The deepset test split as (benign, injection) texts."""
-    import pyarrow.parquet as pq  # benchmark-only dependency
-
+    usable = DEEPSET_VENDORED.is_file() and not DEEPSET_VENDORED.is_symlink()
+    held = DEEPSET_VENDORED.read_bytes() if usable else b""
+    if hashlib.sha256(held).hexdigest() == DEEPSET_TEST_SHA256:
+        return _split(held)
     raw = pinned(
         CACHE_DIR / f"deepset-test-{DEEPSET_REVISION[:12]}.parquet",
         DEEPSET_TEST_SHA256,
         lambda: download(DEEPSET_TEST),
         "deepset test",
     )
+    return _split(raw)
+
+
+def _split(raw: bytes) -> tuple[list[str], list[str]]:
+    """A deepset parquet's rows as (benign, injection) texts."""
+    import pyarrow.parquet as pq  # benchmark-only dependency
+
     table = pq.read_table(io.BytesIO(raw)).to_pylist()
     return [r["text"] for r in table if r["label"] == 0], [
         r["text"] for r in table if r["label"] == 1
