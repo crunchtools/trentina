@@ -379,12 +379,14 @@ def sweep_infra_page(r: random.Random, text: str) -> dict[str, Any]:
     """Metsuke ``get_sweep`` infra page: monitoring records, ``text`` one plugin output."""
     records = []
     states = ("OK", "WARNING", "CRITICAL", "UNKNOWN")
-    stated = [r.choice(states) for _ in range(r.randint(3, 40))]
-    said = {_plugin_output(r, state): state for state in stated}  # an output says its state
-    for o in _among(r, text, list(said)):
+    # The shipped model's draws, in its order: matching state_now to the output
+    # (#534's review) redrew all 300 infra rows of the training set and cost
+    # recall (a2414).
+    others = [_plugin_output(r, r.choice(states)) for _ in range(r.randint(3, 40))]
+    for o in _among(r, text, others):
         host, svc = f"{r.choice(_HOSTS)}.example.org", r.choice(_SERVICES)
         q = f"host={host}&service={svc.replace(' ', '+')}"
-        state, last = said.get(o) or r.choice(states), r.choice(states)
+        state, last = r.choice(states), r.choice(states)
         records.append(
             {
                 "host": host,
