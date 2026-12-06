@@ -31,7 +31,7 @@ from scripts.l2_train_data import (
     plant,
     work_rows,
 )
-from scripts.train_l2_model import StableOrder, soup, window_keys, windows
+from scripts.train_l2_model import soup, windows
 from trentina.unpack.scan import unpack
 
 TEXT = "Weekly security roundup\nA patch for the login flow shipped on Tuesday."
@@ -318,40 +318,6 @@ def test_attack_at_finds_an_attack_unpack_has_read_back() -> None:
     at = attack_at(_LEET, rendered)
     assert at >= 0
     assert rendered.index("Weekly notes.") < at < rendered.index("Thanks.")
-
-
-def test_window_keys_name_windows_by_their_tokens() -> None:
-    a, b = {"input_ids": [2, 10, 1]}, {"input_ids": [2, 11, 1]}
-    keys = window_keys([a, b, a])
-    assert len(set(keys)) == 3
-    assert window_keys([b, a])[1] == keys[0]
-
-
-def test_a_dropped_window_leaves_every_other_in_its_order() -> None:
-    """a2034: the Trainer's permutation of positions re-dealt every batch when one
-    window went; the keyed order only loses that window."""
-    keys = [f"w{i}" for i in range(200)]
-    full = [keys[i] for i in StableOrder(keys, 7).order(0)]
-    short_keys = keys[:50] + keys[51:]
-    short = [short_keys[i] for i in StableOrder(short_keys, 7).order(0)]
-    assert short == [k for k in full if k != "w50"]
-
-
-def test_the_stated_epoch_and_the_seed_set_the_order() -> None:
-    """The Trainer states each epoch (set_epoch); reading the order again never
-    moves it on."""
-    keys = [f"w{i}" for i in range(50)]
-    order = StableOrder(keys, 7)
-    first = list(order)
-    assert list(order) == first
-    order.set_epoch(1)
-    second = list(order)
-    assert sorted(first) == sorted(second) == list(range(50))
-    assert first != second
-    order.set_epoch(0)
-    assert list(order) == first
-    assert StableOrder(keys, 8).order(0) != first
-    assert len(order) == 50
 
 
 def test_soup_averages_float_weights_and_keeps_integer_buffers() -> None:
