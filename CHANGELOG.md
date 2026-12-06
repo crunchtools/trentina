@@ -10,6 +10,13 @@ under that name.
 
 ## [Unreleased]
 
+## [6.41.1] - 2026-12-06
+
+### Fixed
+
+- The L2 training recipe reproduces the shipped model again: retrained on the shipped data it scores the same 896 of 959 attacks. Training batches use the trainer's own ordering again; the training set no longer reads leetspeak and ciphers back before training, locates attacks and draws monitoring pages as the shipped model did, and no longer reshuffles existing examples when new kinds are added.
+- The weekly open-source security scan now checks the same attack-detection model the gateway actually runs, instead of the one it replaced.
+
 ## [6.41.0] - 2026-12-06
 
 ### Changed
