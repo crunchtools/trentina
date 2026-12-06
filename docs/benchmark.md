@@ -1416,6 +1416,15 @@ benign flags 28 of 760 (125), attacks 793 of 959 (896) and 328 of 399
 non-twin (359). It fails the recall bar and the envelope gate; both were
 overridden on his record, recall to be won back in later rounds.
 
+It is replaced by the a2429 round's blend-0.6 soup (60% fine-tune, 40% base),
+trained with benign meeting notes, review-request envelopes and more CI logs.
+Chosen by the false-alarms-first rule (no benign count worse than the model it
+replaces, more attacks caught), not as blend-1, which caught 770 of 959 and did
+not qualify: benign flags 2 of 146 (6), envelope benign 15 of 760 (27),
+held-out benign 0 of 185 (0), attacks 812 of 959 (793) and 337 of 399
+non-twin (328). It passes the envelope gate; attacks caught in envelopes dip
+from 566 to 549 of 760.
+
 A blend that passes the gates is chosen on production shapes by
 constraint, not by best number: no shape may flag more often than under
 Horizon. The envelope gate is built from the same makers as the training

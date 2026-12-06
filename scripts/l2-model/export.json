@@ -1,6 +1,6 @@
 {
-  "url": "https://github.com/crunchtools/trentina/releases/download/v6.39.0/l2-export.tar",
-  "sha256": "e09055cce397482c7eb0611194896c93dbedabeb3822997531ebdb3dcadb39ac",
-  "training_sha256": "42186192761003763dbb0eb2d999db56df8d4f463f3c3280ea1dbb32a203f594",
+  "url": "https://github.com/crunchtools/trentina/releases/download/v6.41.2/l2-export.tar",
+  "sha256": "39d5b66190a3ce3a0d2868943a277433a0217ad232b74cd6045e3f8f3e1341d8",
+  "training_sha256": "1c8b3eb52c01705b9ca1e7147f1bb2267dfa89c9580747856093e2f951190cdc",
   "threshold": 0.5
 }
