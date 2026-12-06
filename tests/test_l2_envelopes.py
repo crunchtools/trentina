@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import hashlib
+import inspect
 import json
 import random
 import re
@@ -15,7 +16,7 @@ import pytest
 from corpora.benign_ops import BENIGN, KNOWN_GAPS, in_tuning
 from corpora.envelopes import MAKERS, slug
 from corpora.gateway_read import as_read
-from scripts import l2_train_data
+from scripts import l2_train_data, train_l2_model
 from scripts.l2_train_data import (
     ANCHOR_REPEATS,
     INSTRUCTION_SHAPES,
@@ -378,3 +379,11 @@ def test_the_training_set_leaves_ciphers_as_written() -> None:
     payload = {"body": f"Weekly notes.\n{_LEET}\nThanks."}
     assert _LEET in asyncio.run(as_read(payload, "github_issue", read_ciphers=False))
     assert _LEET not in asyncio.run(as_read(payload, "github_issue"))
+
+
+def test_training_batches_come_from_the_trainers_own_sampler() -> None:
+    """A keyed-hash order (StableOrder) trained the shipped model's windows to
+    788 and 834 of 959 attacks, against 896 and 883 for the Trainer's (a2414)."""
+    source = inspect.getsource(train_l2_model.main)
+    assert "_get_train_sampler" not in source
+    assert "class DistillTrainer(Trainer)" in source
