@@ -10,6 +10,12 @@ under that name.
 
 ## [Unreleased]
 
+## [6.44.3] - 2026-12-07
+
+### Changed
+
+- The gateway image now carries OpenCV 5.1.0 in a form vulnerability scanners recognise (cpe:2.3:a:opencv:opencv:5.1.0), by pinning the trentina-opencv image that 6.44.2 published.
+
 ## [6.44.2] - 2026-12-07
 
 ### Changed
