@@ -43,6 +43,10 @@ def test_renovate_proposes_new_opencv_releases() -> None:
     found = re.search(managers[0]["matchStrings"][0].replace("(?<", "(?P<"), recipe)
     assert found, "the Renovate regex no longer matches the OpenCV pin"
     assert found["currentValue"] == re.search(r"^ARG OPENCV_VERSION=(\S+)$", recipe, re.M)[1]
+    rules = [r for r in config["packageRules"] if r.get("matchDepNames") == [found["depName"]]]
+    assert len(rules) == 1
+    assert rules[0]["automerge"] is False
+    assert "OPENCV_SHA256" in rules[0]["prBodyNotes"][0]
 
 
 def test_the_package_note_names_opencv_by_its_cpe() -> None:
