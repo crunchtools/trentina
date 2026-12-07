@@ -10,6 +10,12 @@ under that name.
 
 ## [Unreleased]
 
+## [6.44.4] - 2026-12-07
+
+### Fixed
+
+- A tool whose current definition is approved is callable again when older versions of it are still awaiting approval or were rejected. The call gate now checks the definition the caller was actually listed, as the tool list already did, so rejecting stale churn no longer locks the tool out. With no cached list to tell which definition is meant, it still refuses while any version is held.
+
 ## [6.44.3] - 2026-12-07
 
 ### Changed
