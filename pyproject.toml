@@ -334,7 +334,7 @@ ignore_missing_imports = true
 # and `uv sync` leaves it out unless asked.
 [dependency-groups]
 browser = ["playwright==1.65.1"]
-# numpy for the Containerfile's `opencv` stage to build cv2 against. A group
+# numpy for scripts/opencv/Containerfile to build cv2 against. A group
 # only so `uv export --only-group opencv-build` can export its locked entry;
 # it is the same numpy the project depends on, not a second pin.
 opencv-build = ["numpy>=1.24"]
@@ -502,10 +502,10 @@ context = "scripts/l2-model"
 boot = "none"
 boot-none-reason = "Data-only scratch image holding the ONNX export; there is nothing to run. Its gates are the training round's and tests/test_l2_integration.py, which loads it in the gateway image."
 
-# OpenCV's cv2 package, a data-only scratch image built from the root
-# Containerfile's `opencv` recipe and published as
+# OpenCV's cv2 package, a data-only scratch image built from
+# scripts/opencv/Containerfile and published as
 # quay.io/crunchtools/trentina-opencv by the same image and promote jobs, so a
-# pull request copies it by digest instead of compiling it (a2430).
+# pull request copies it by digest instead of compiling it (a2430, a2448).
 [[tool.sdlc.images]]
 name = "trentina-opencv"
 containerfile = "scripts/opencv/Containerfile"

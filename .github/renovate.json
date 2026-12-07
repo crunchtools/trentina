@@ -36,6 +36,35 @@
         "transformers"
       ],
       "allowedVersions": "<4.58"
+    },
+    {
+      "description": [
+        "OpenCV's source pin in scripts/opencv/Containerfile (a2448). Renovate moves",
+        "OPENCV_VERSION but cannot recompute OPENCV_SHA256, so the PR's build fails",
+        "the hash check until the new tarball's sha256 is set by hand; that is the review."
+      ],
+      "matchDepNames": [
+        "opencv/opencv"
+      ],
+      "automerge": false,
+      "prBodyNotes": [
+        "**OpenCV source pin (a2448).** Set `OPENCV_SHA256` to the new tarball's sha256 (`curl -fsSL https://github.com/opencv/opencv/archive/refs/tags/<version>.tar.gz | sha256sum`). Once released, the gateway's `trentina-opencv` digest pin in the root Containerfile moves in its own PR."
+      ]
+    }
+  ],
+  "customManagers": [
+    {
+      "description": [
+        "OpenCV's version in scripts/opencv/Containerfile, which no built-in manager reads:",
+        "`ARG OPENCV_VERSION=<tag>` under a `# renovate: datasource=... depName=...` line (a2448)."
+      ],
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^scripts/opencv/Containerfile$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\nARG OPENCV_VERSION=(?<currentValue>\\S+)"
+      ]
     }
   ]
 }
