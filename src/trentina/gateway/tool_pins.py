@@ -393,18 +393,27 @@ TOOL_HELD_REASON = "tool_held"
 TOOL_HELD_SECONDARY_REASON = "tool_held_secondary"
 
 
-def held(url: str, tool: str) -> bool:
+def held(url: str, tool: str, served: dict[str, Any] | None = None) -> bool:
     """Whether a CALL to ``tool`` on ``url`` must be refused by the pin gate (#469).
 
-    True when the tool is not an approved pin: its row is missing (not yet
-    pinned — fail closed; warmup pins every listed tool as approved, and a call
-    that beats the first list waits one list), is held pending approval, or was
-    rejected. False only for a cleanly approved tool. Pinning was a tools/list
-    filter and never a call gate, so a tool whose description changed after
-    approval (or, under long names, one never approved) was callable unapproved;
-    this is the gate that closes that (``transports/mcp`` on a remote backend).
+    ``served`` is the definition this caller was listed, when the gate has it.
+    Then the call is gated on THAT definition's row, exactly as ``_pin_one``
+    gates the list (a2474): approved is callable; pending, rejected or never
+    seen is held. A stale row for another definition — a backend that churns
+    its descriptions leaves one per restart — neither holds an approved tool
+    nor, once rejected, bricks it.
+
+    Without ``served`` (a cold list cache) the gate cannot know which
+    definition is meant, so it keeps the per-tool rule: held when the tool has
+    no rows (fail closed) or any of them is pending or rejected.
     """
-    flags = perimeter_db.pin_hold_flags(backend_id(url), tool)
+    bid = backend_id(url)
+    if served is not None:
+        return (
+            perimeter_db.pin_state(bid, tool, digest(canonical(served)))
+            != perimeter_db.PIN_APPROVED
+        )
+    flags = perimeter_db.pin_hold_flags(bid, tool)
     return flags is None or flags[0] or flags[1]  # no row = held, fail closed
 
 

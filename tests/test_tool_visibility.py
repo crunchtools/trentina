@@ -20,7 +20,7 @@ from trentina.gateway.diagnose import diagnose_tool_visibility, diagnose_visibil
 from trentina.gateway.errors import BackendCallError
 from trentina.gateway.loader import load_profiles, register_active_config
 from trentina.gateway.profile import AuthConfig, Backend, Profile
-from trentina.gateway.tool_pins import backend_id
+from trentina.gateway.tool_pins import backend_id, canonical, digest
 
 URL = "http://backend.example:8000/mcp"
 
@@ -79,9 +79,20 @@ async def test_excluded_by_denylist(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_held_pending_pin(monkeypatch: pytest.MonkeyPatch) -> None:
     _offer(monkeypatch, [_tool("foo")])
     # A pin hold is read-only state the diagnostic must notice without writing.
-    perimeter_db.put_pin(backend_id(URL), "foo", "h", perimeter_db.PIN_PENDING, "{}")
+    body = canonical(_tool("foo"))
+    perimeter_db.put_pin(backend_id(URL), "foo", digest(body), perimeter_db.PIN_PENDING, body)
     result = await diagnose_tool_visibility(_profile(Backend(url=URL)), "b", "foo")
     assert result["reason"] == diagnose.HELD_PENDING_PIN
+
+
+async def test_a_stale_held_definition_does_not_withhold_the_offered_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # a2474: as the list and call gates decide, per the definition offered.
+    _offer(monkeypatch, [_tool("foo")])
+    perimeter_db.put_pin(backend_id(URL), "foo", "stale", perimeter_db.PIN_PENDING, "{}")
+    result = await diagnose_tool_visibility(_profile(Backend(url=URL)), "b", "foo")
+    assert result["reason"] == diagnose.SERVED, result
 
 
 async def test_served(monkeypatch: pytest.MonkeyPatch) -> None:

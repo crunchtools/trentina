@@ -35,7 +35,7 @@ from .compress import get_profiles
 from .errors import BackendCallError, ScopeError
 from .filter import filter_tools
 from .scope import require_caller, require_operator
-from .tool_pins import backend_id
+from .tool_pins import backend_id, canonical, digest
 
 if TYPE_CHECKING:
     from .profile import Profile
@@ -75,12 +75,12 @@ async def diagnose_tool_visibility(
     if tool is None:
         return {"visible": False, "reason": NOT_OFFERED, "backend": backend_name}
 
-    # A pin hold withholds it (read-only: never check_tools). Per tool rather
-    # than per definition — the question is whether this tool is withheld from
-    # the caller, and any held definition of it is a reason it might be.
+    # A pin hold withholds it (read-only: never check_tools). Per definition,
+    # the one this caller is offered, as the list and the call gate decide
+    # (a2474): a stale held row for another definition withholds nothing.
     if not (backend.is_internal or backend.is_decoy):
-        flags = perimeter_db.pin_hold_flags(backend_id(backend.url), tool_name)
-        if flags is not None and flags[0]:
+        state = perimeter_db.pin_state(backend_id(backend.url), tool_name, digest(canonical(tool)))
+        if state == perimeter_db.PIN_PENDING:
             return {"visible": False, "reason": HELD_PENDING_PIN, "backend": backend_name}
 
     if not filter_tools([tool], backend):

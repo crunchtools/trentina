@@ -71,12 +71,49 @@ def test_held_is_true_for_a_rejected_tool() -> None:
     assert held(URL, "x") is True
 
 
+def test_an_approved_served_definition_is_callable_past_a_stale_pending_row() -> None:
+    # a2474: a backend that reorders its descriptions on restart leaves a held
+    # row per churn. Approving the definition actually served must be enough.
+    served = _tool()
+    _approved(served)
+    check_tools(URL, "b", [_tool(description="churned")])  # stale, still pending
+    assert held(URL, "send", served) is False
+    # The stale row still stands for an operator to see.
+    assert [p["tool"] for p in pending(URL)] == ["send"]
+
+
+def test_a_stale_rejected_definition_does_not_brick_the_served_one() -> None:
+    served = _tool()
+    _approved(served)
+    check_tools(URL, "b", [_tool(description="churned")])
+    assert decide(URL, "send", approve=False)  # the lone held one: the stale row
+    assert held(URL, "send", served) is False
+
+
+def test_a_served_definition_pending_or_rejected_is_held() -> None:
+    _approved(_tool())  # another definition approved does not release this one
+    served = _tool(description="changed")
+    check_tools(URL, "b", [served])
+    assert held(URL, "send", served) is True  # pending
+    assert decide(URL, "send", approve=False)
+    assert held(URL, "send", served) is True  # rejected
+    assert held(URL, "send", _tool(description="never listed")) is True  # no row
+
+
+def test_without_the_served_definition_the_gate_stays_per_tool() -> None:
+    # A cold list cache cannot say which definition is meant, so any held row
+    # under the tool still refuses the call: fail closed.
+    _approved(_tool())
+    assert held(URL, "send") is False
+    check_tools(URL, "b", [_tool(description="churned")])
+    assert held(URL, "send") is True
+
+
 def test_pin_hold_flags_reports_each_state() -> None:
     # The DB helper the call gate reads (#469): None when the tool has no rows
     # at all (fail closed), (pending, rejected) otherwise — never any
-    # definition JSON. Aggregated over every definition of the tool since
-    # 6.1.0, because the gate is asked about a CALL and a call names no
-    # definition: anything held under this tool is a reason to refuse it.
+    # definition JSON. Aggregated over every definition of the tool: the
+    # gate's fallback when it does not know which definition was served.
     bid = tool_pins.backend_id(URL)
     assert perimeter_db.pin_hold_flags(bid, "send") is None  # no rows
     check_tools(URL, "b", [_tool()])  # creates the pending hold

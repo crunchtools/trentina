@@ -240,6 +240,19 @@ def cache_owner(backend: Backend, profile: Profile | None) -> str:
     return profile.grant_owner if profile is not None else ""
 
 
+def cached_tool(url: str, owner: str, tool_name: str) -> dict[str, Any] | None:
+    """The definition a backend listed for *tool_name* in this owner's partition.
+
+    The same object the pin gate hashed when the list was built, so the call
+    gate can ask about the definition this caller was served (a2474). None on a
+    cold partition or a name the list does not carry; never fetches.
+    """
+    for tool in _tool_list_cache.get((url, owner), ()):
+        if tool.get("name") == tool_name:
+            return tool
+    return None
+
+
 def cached_tool_schema(url: str, owner: str, tool_name: str) -> dict[str, Any] | None:
     """The inputSchema a backend listed for *tool_name* in this owner's partition."""
     for tool in _tool_list_cache.get((url, owner), ()):
