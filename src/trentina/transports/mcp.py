@@ -60,7 +60,7 @@ from ..gateway import (
     tool_pins,
     vsa,
 )
-from ..gateway.backend import call_backend_tool, loggable_tool
+from ..gateway.backend import cache_owner, cached_tool, call_backend_tool, loggable_tool
 from ..gateway.context import (
     PartsOffer,
     current_call,
@@ -924,8 +924,14 @@ class McpServerFace(Face):
         # filter, so a remote tool whose description changed after approval (or,
         # under long names, one never approved) was still callable unapproved.
         # A held remote tool is refused here, fail-closed, before the backend is
-        # reached; internal and decoy skip, as the list filter does.
-        if backend.is_remote and tool_pins.held(backend.url, tool_name):
+        # reached; internal and decoy skip, as the list filter does. Gated on
+        # the definition THIS caller was listed (a2474), so the call and the
+        # list agree and a stale row for another definition holds nothing.
+        if backend.is_remote and tool_pins.held(
+            backend.url,
+            tool_name,
+            cached_tool(backend.url, cache_owner(backend, profile), tool_name),
+        ):
             await request_edge.mark_refused_credentials(backend, tool_name, arguments)
             message = f"Tool {tool_name!r} is held pending operator approval"
             audit._audit(

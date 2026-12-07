@@ -429,13 +429,32 @@ def has_pins(backend_id: str) -> bool:
     return row is not None
 
 
+def pin_state(backend_id: str, tool: str, definition_hash: str) -> str | None:
+    """The state of ONE definition of a tool, or None when it has never been seen.
+
+    What the call gate reads when it knows which definition the caller was
+    served (a2474): only the state, never the definition JSON (#469).
+    """
+    row = (
+        _read_db()
+        .execute(
+            "SELECT state FROM tool_pins WHERE backend_id = ? AND tool = ? AND definition_hash = ?",
+            (backend_id, tool, definition_hash),
+        )
+        .fetchone()
+    )
+    return None if row is None else str(row["state"])
+
+
 def pin_hold_flags(backend_id: str, tool: str) -> tuple[bool, bool] | None:
     """``(pending, rejected)`` for a TOOL, or None when it has no rows at all.
 
-    The two flags the call gate needs, read without any definition JSON (#469).
-    Still per tool rather than per definition, because the gate is asked about
-    a call and a call names no definition: anything held under this tool is a
-    reason to refuse it, whichever tenant's bytes earned the hold.
+    The call gate's FALLBACK, read without any definition JSON (#469): used
+    only when it cannot tell which definition the caller was served (a cold
+    list cache), so anything held under this tool is a reason to refuse it,
+    whichever tenant's bytes earned the hold. With the served definition in
+    hand the gate reads ``pin_state`` instead (a2474), since a stale row for a
+    definition nobody is served any more must not hold the one that is.
     """
     row = (
         _read_db()

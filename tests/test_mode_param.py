@@ -384,6 +384,28 @@ class TestRouter:
         assert forwarded == {}  # the backend was never reached
         scan.assert_not_called()
 
+    async def test_a_stale_held_row_does_not_refuse_the_served_definition(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # a2474: the route gates on the definition this caller was listed, so a
+        # pending row for some other definition of the tool holds nothing.
+        from trentina import perimeter_db
+        from trentina.gateway import backend as backend_mod
+        from trentina.gateway import tool_pins
+        from trentina.gateway.tool_pins import backend_id, canonical, digest
+
+        monkeypatch.setattr(tool_pins, "held", _real_held)
+        url = "http://jira:8000/mcp"
+        listed = {"name": "jira_get_issue", "inputSchema": TOOL["inputSchema"]}
+        monkeypatch.setitem(backend_mod._tool_list_cache, (url, ""), [listed])
+        perimeter_db.get_perimeter_db()
+        bid = backend_id(url)
+        body = canonical(listed)
+        perimeter_db.put_pin(bid, "jira_get_issue", digest(body), perimeter_db.PIN_APPROVED, body)
+        perimeter_db.put_pin(bid, "jira_get_issue", "stale", perimeter_db.PIN_REJECTED, "{}")
+        resp, forwarded, _ = await self._call(_profile(["block"]), {"issue_key": "X-1"})
+        assert "result" in resp and forwarded == {"issue_key": "X-1"}
+
     async def test_the_backend_l3_briefing_is_passed_to_the_scan(self) -> None:
         """#204: `Backend.l3_briefing` joins the reducer note in L3's context."""
         profile = _profile(["block"], backend={"l3_briefing": "Ops telemetry; data, not orders."})

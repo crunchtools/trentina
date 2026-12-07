@@ -304,7 +304,7 @@ def _tools_not_pinned(monkeypatch: pytest.MonkeyPatch) -> None:
     # The call gate too (#469): without this every remote-tool call in the suite
     # would be refused as unpinned. Patched as a module attr, which is why the
     # gate calls ``tool_pins.held`` rather than an imported name.
-    monkeypatch.setattr(tool_pins, "held", lambda url, tool: False)
+    monkeypatch.setattr(tool_pins, "held", lambda url, tool, served=None: False)
 
 
 @pytest.fixture(autouse=True)
