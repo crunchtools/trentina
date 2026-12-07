@@ -60,7 +60,7 @@ RUN so=$(echo /usr/lib64/python3.14/site-packages/cv2/python-3.14/cv2.*.so) \
  && python3 /tmp/package_note.py "${OPENCV_VERSION}" > /tmp/note.bin \
  && objcopy --add-section .note.package=/tmp/note.bin --set-section-flags .note.package=noload,readonly "$so" \
  && objcopy --dump-section .note.package=/tmp/note.check "$so" /tmp/cv2.discard \
- && cmp /tmp/note.bin /tmp/note.check \
+ && [ "$(sha256sum < /tmp/note.bin)" = "$(sha256sum < /tmp/note.check)" ] \
  && rm /tmp/note.bin /tmp/note.check /tmp/cv2.discard
 
 # The contract, on the bytes that ship: the package as the scratch image holds
