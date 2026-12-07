@@ -137,7 +137,7 @@ RUN uv export --frozen --no-dev --extra matrix --extra bridge --no-emit-project 
 # them for 6 to 7 minutes (a2430, a2448). A new OpenCV, numpy or Python is a
 # release of that image and a change to this line.
 # ============================================================
-FROM quay.io/crunchtools/trentina-opencv@sha256:2054c05ee2b3d6ab6a1ae1739df748cef8eb50c02662066c89aa56440bbd5bcd AS opencv
+FROM quay.io/crunchtools/trentina-opencv@sha256:284708cf6087e4cb86ba0c3beb932c185046171566eaf62febbb26864a4f520d AS opencv
 
 FROM quay.io/hummingbird/python:3.14-builder@sha256:df20744183ad6dcf65a5ff32409a2120892e3ce92c95bd736cb64ab66117f830 AS deps
 USER 0
