@@ -10,8 +10,10 @@ they are used: the in-image OCR tests import that cv2.
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
+import struct
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,3 +43,21 @@ def test_renovate_proposes_new_opencv_releases() -> None:
     found = re.search(managers[0]["matchStrings"][0].replace("(?<", "(?P<"), recipe)
     assert found, "the Renovate regex no longer matches the OpenCV pin"
     assert found["currentValue"] == re.search(r"^ARG OPENCV_VERSION=(\S+)$", recipe, re.M)[1]
+
+
+def test_the_package_note_names_opencv_by_its_cpe() -> None:
+    spec = importlib.util.spec_from_file_location(
+        "package_note", ROOT / "scripts/opencv/package_note.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    blob = module.note("5.1.0")
+    namesz, descsz, kind = struct.unpack_from("<III", blob)
+    assert (namesz, kind) == (4, 0xCAFE1A7E)
+    assert blob[12:16] == b"FDO\0"
+    assert len(blob) % 4 == 0
+    desc = json.loads(blob[16 : 16 + descsz].rstrip(b"\0"))
+    assert desc["name"] == "opencv"
+    assert desc["version"] == "5.1.0"
+    assert desc["appCpe"] == "cpe:2.3:a:opencv:opencv:5.1.0:*:*:*:*:*:*:*"
