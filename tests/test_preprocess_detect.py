@@ -142,6 +142,9 @@ def test_hiding_is_counted_only_when_markup_was_converted() -> None:
     assert hiding_removed([reduced]) is None
     assert hiding_briefing(0) is None
     assert "removed 2 element(s)" in str(hiding_briefing(2))
+    # #957: the fact, not a reading of it. "A common way to address an agent"
+    # made L3 flag mail whose one hidden element is the preview line.
+    assert "address an agent" not in str(hiding_briefing(2))
 
 
 @pytest.mark.parametrize(
