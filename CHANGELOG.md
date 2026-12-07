@@ -10,6 +10,19 @@ under that name.
 
 ## [Unreleased]
 
+## [6.44.2] - 2026-12-07
+
+### Changed
+
+- The gateway image copies OpenCV from the published quay.io/crunchtools/trentina-opencv image by digest instead of compiling it, which takes 6 to 7 minutes off every pull request check. Renovate now proposes new OpenCV releases for that image.
+
+  Added
+  The OpenCV image stamps its cv2 module with an ELF package note, so syft lists it as OpenCV with the `cpe:2.3:a:opencv:opencv` CPE and grype can report OpenCV CVEs in the gateway image. The gateway picks this up when its OpenCV pin moves to the next release of that image.
+
+### Fixed
+
+- When HTML is converted before judging, L3 is still told how many hidden elements the conversion removed, but no longer that hiding text is a common way to address an agent (#957). That sentence made Gemini 2.5 Flash-Lite flag ordinary marketing mail, whose only hidden element is the inbox preview line, and it warned about text the agent never receives.
+
 ## [6.44.1] - 2026-12-06
 
 ### Fixed
