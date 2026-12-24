@@ -13,6 +13,21 @@
 # Dependabot with no training round behind it, and every round trained on it lost
 # recall (a1813, a2015). A change here is a training round, not a bump.
 #
+# What 4.57.6 leaves open (a2651); CI's pip-audit reads uv.lock, not the
+# exporter's lock. The exporter reads one checkpoint, in a throwaway container on
+# the seat running the training round, never in the gateway: --src, the pod's own
+# output from the pinned Horizon base, or --repo at a commit SHA the operator chose.
+#   PYSEC-2026-2289 (Hub kernel named in config.json runs): 4.57.6 loads one
+#     only with the `kernels` package installed (load_and_register_kernel), and
+#     the lock has none. 5.25.0, the first past every advisory, requires it.
+#   PYSEC-2026-2290 (LightGlue takes trust_remote_code from config.json) and
+#   PYSEC-2026-3929 (chat_template names used as save paths): reachable only by
+#     --repo with --head auto on a hostile repo. Read its config.json and
+#     tokenizer_config.json at that SHA before exporting it.
+#   PYSEC-2026-2288 (Trainer), PYSEC-2025-217 (X-CLIP conversion script),
+#   PYSEC-2026-4174 (custom generate), CVE-2026-145808 (`transformers serve`):
+#     code the exporter never runs; torch 2.15 closes 2288 besides.
+#
 # The shipped training.json, by export.json's training_sha256. A new export
 # fails the test until this line names it, and the pins above say what it
 # trained and exported with.
