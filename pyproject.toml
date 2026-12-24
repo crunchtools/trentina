@@ -390,6 +390,14 @@ env = { GEMINI_API_KEY = "test_key_for_ci" }
 [tool.sdlc.push.semgrep]
 paths = ["src"]
 
+# Pillow 13.0.0 is the latest release and the fix (python-pillow/Pillow#10641)
+# is not in one yet. Drop this entry once a release past 13.0.0 is locked.
+[[tool.sdlc.push.pip-audit.exceptions]]
+package = "pillow"
+id = "GHSA-rr9w-vmjp-9cg9"
+reason = "Crash in ImageMath integer divide and modulo; neither trentina's OCR worker nor rapidocr imports ImageMath, and OCR runs in a sandboxed child process. Remove when a Pillow release past 13.0.0 is locked."
+expires = 2027-03-22
+
 [tool.sdlc.ci]
 checks = ["image", "image-tests", "browser-image", "browser", "l2-builder", "l2-builder-imports"]
 
