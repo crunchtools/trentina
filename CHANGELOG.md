@@ -10,6 +10,17 @@ under that name.
 
 ## [Unreleased]
 
+## [6.44.5] - 2026-12-24
+
+### Changed
+
+- CI now pins the 0.35.2 sdlc-bootstrap image, which carries the Hummingbird mirror-lag fix.
+
+### Security
+
+- The gateway now ships pypdf 7.4.2 and transformers 5.27.1, past a PDF-parsing advisory in pypdf and an advisory in transformers that pip-audit reports against the versions before them. A Pillow advisory with no fixed release yet is accepted until 2027-03-22: it is a crash in a part of Pillow the gateway never uses.
+- The model exporter's locked mpmath moves to 1.3.0, past a regular-expression denial-of-service advisory, and the transformers pin it cannot leave yet records which of its advisories the exporter can reach and why.
+
 ## [6.44.4] - 2026-12-07
 
 ### Fixed
