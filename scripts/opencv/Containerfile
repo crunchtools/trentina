@@ -31,7 +31,10 @@ RUN uv pip install --no-config --no-cache --system --no-deps --require-hashes -r
 ARG OPENCV_VERSION=5.1.0
 ARG OPENCV_SHA256=638c1dae7e37e45afea21aa217dc667ad7cf57acc66cdf652c074f1e0e5ad6d2
 WORKDIR /src
-RUN curl -fsSL -o opencv.tar.gz "https://github.com/opencv/opencv/archive/refs/tags/${OPENCV_VERSION}.tar.gz" \
+# GitHub answers a burst of archive fetches with 429 (a2653): --retry treats 429,
+# 5xx and timeouts as transient, waits 1s doubling each try, and honours
+# Retry-After, so one throttled request no longer fails the whole check.
+RUN curl -fsSL --retry 6 --retry-connrefused --retry-max-time 300 -o opencv.tar.gz "https://github.com/opencv/opencv/archive/refs/tags/${OPENCV_VERSION}.tar.gz" \
  && echo "${OPENCV_SHA256}  opencv.tar.gz" | sha256sum -c - \
  && tar xzf opencv.tar.gz \
  && cmake -G Ninja -S "opencv-${OPENCV_VERSION}" -B build \
