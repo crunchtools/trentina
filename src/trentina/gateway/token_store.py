@@ -39,7 +39,8 @@ import re
 import secrets
 from pathlib import Path
 
-from ..config import get_config
+from ..config import bool_env, get_config
+from ..errors import ConfigError
 from ..logsafe import exc_kind
 from . import key_store, secret_file
 
@@ -170,15 +171,20 @@ def digest_all() -> int:
     ``read_digest`` migrates a plaintext file only when a profile names it, so
     a token minted for a profile since removed, or placed by hand, stayed
     plaintext on the volume for as long as nobody named it. Called at startup,
-    before the first profile load. A file that will not load is said by name
-    and left as it is: refusing to start over a token no profile may use would
-    take every other profile down with it, and one a profile does use fails
-    that profile's load anyway.
+    before the first profile load. A file that will not load may still be a
+    plaintext bearer, so ``TRENTINA_REQUIRE_HARDENED`` refuses to start over
+    one, as ``at_rest`` does over a file it cannot seal. Otherwise it is said
+    by name and left as it is: one a profile uses fails that profile's load
+    anyway.
+
+    Raises:
+        ConfigError: hardened, and a file did not load.
     """
     directory = tokens_dir()
     if not directory.is_dir():
         return 0
     loaded = 0
+    failed: list[str] = []
     for path in sorted(directory.iterdir()):
         # The name shape refuses a dot, so a .bak or .staged is never loaded.
         if not key_store.KEY_NAME_RE.fullmatch(path.name) or path.is_symlink():
@@ -189,6 +195,12 @@ def digest_all() -> int:
             logger.warning(
                 "token_store: token %r could not be loaded: %s", path.name, exc_kind(exc)
             )
+            failed.append(path.name)
             continue
         loaded += 1
+    if failed and bool_env("TRENTINA_REQUIRE_HARDENED", False):
+        raise ConfigError(
+            f"TRENTINA_REQUIRE_HARDENED is set and {len(failed)} stored token(s) could not "
+            f"be loaded, so may still be plaintext: {', '.join(failed)}"
+        )
     return loaded

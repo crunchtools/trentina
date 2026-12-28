@@ -220,6 +220,17 @@ def test_digest_all_skips_what_will_not_load_and_keeps_going(
     assert LEGACY not in caplog.text
 
 
+def test_digest_all_refuses_a_broken_token_when_hardened(
+    data_dir: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trentina.errors import ConfigError
+
+    monkeypatch.setenv("TRENTINA_REQUIRE_HARDENED", "true")
+    (data_dir / "broken").write_bytes(b"\xff\xfe not utf-8")
+    with pytest.raises(ConfigError, match="broken"):
+        token_store.digest_all()
+
+
 def test_digest_all_without_a_store_is_nothing(
     tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
