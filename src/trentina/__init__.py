@@ -112,6 +112,11 @@ def main() -> None:
                 from .gateway.at_rest import configure as configure_at_rest
 
                 configure_at_rest()
+                # Same moment, so no token is left in plaintext on the volume
+                # because no profile happens to name it (a2762).
+                from .gateway.token_store import digest_all
+
+                digest_all()
                 _run_with_gateway(mcp, host=args.host, port=args.port, log_level=log_level)
             else:
                 mcp.run(

@@ -197,3 +197,46 @@ def test_the_loader_names_a_malformed_digest() -> None:
     token_store.token_path("bad").write_text("sha256:short\n")
     with pytest.raises(ProfileConfigError, match="malformed digest"):
         _require_token("agent", "bad", "bearer token")
+
+
+def test_digest_all_migrates_a_token_no_profile_names(data_dir: pathlib.Path) -> None:
+    orphan = _plant_legacy(data_dir, "orphan")
+    token_store.mint("named")
+    assert token_store.digest_all() == 2
+    assert orphan.read_text(encoding="utf-8") == f"sha256:{_digest(LEGACY).hex()}\n"
+    assert LEGACY not in "".join(p.read_text(encoding="utf-8") for p in data_dir.iterdir())
+
+
+def test_digest_all_skips_what_will_not_load_and_keeps_going(
+    data_dir: pathlib.Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    (data_dir / "empty").write_text("", encoding="utf-8")
+    (data_dir / "old.bak").write_text(LEGACY, encoding="utf-8")
+    _plant_legacy(data_dir, "later")
+    assert token_store.digest_all() == 1
+    assert (data_dir / "empty").read_text(encoding="utf-8") == ""
+    assert (data_dir / "old.bak").read_text(encoding="utf-8") == LEGACY
+    assert "'empty' could not be loaded" in caplog.text
+    assert LEGACY not in caplog.text
+
+
+def test_digest_all_refuses_a_broken_token_when_hardened(
+    data_dir: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from trentina.errors import ConfigError
+
+    monkeypatch.setenv("TRENTINA_REQUIRE_HARDENED", "true")
+    (data_dir / "broken").write_bytes(b"\xff\xfe not utf-8")
+    with pytest.raises(ConfigError, match="broken"):
+        token_store.digest_all()
+
+
+def test_digest_all_without_a_store_is_nothing(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("QUARANTINE_DB", str(tmp_path / "trentina.db"))
+    config_mod._config = None
+    try:
+        assert token_store.digest_all() == 0
+    finally:
+        config_mod._config = None

@@ -23,7 +23,8 @@ token: the plaintext exists only in the one ``mint`` return, which the operator
 hands to the agent. A token is 256 bits of randomness, so an unsalted digest
 cannot be searched, and the gateway only ever needs to compare, not recall. A
 file left in the old plaintext form is migrated to a digest on first load
-(``read_digest``).
+(``read_digest``), and every file in the store is loaded once at startup
+(``digest_all``), so a token no profile names is not left in plaintext either.
 
 The store lives beside the key store and the audit database — ``/data`` in the
 container — which ``tools/confine.py`` refuses to every file tool.
@@ -38,8 +39,10 @@ import re
 import secrets
 from pathlib import Path
 
-from ..config import get_config
-from . import secret_file
+from ..config import bool_env, get_config
+from ..errors import ConfigError
+from ..logsafe import exc_kind
+from . import key_store, secret_file
 
 logger = logging.getLogger(__name__)
 
@@ -160,3 +163,44 @@ def read_digest(name: str) -> bytes:
     for suffix in (".bak", ".staged", ".bak.staged"):
         path.with_name(path.name + suffix).unlink(missing_ok=True)
     return digest
+
+
+def digest_all() -> int:
+    """Load every token in the store once, so none is left in plaintext; return how many.
+
+    ``read_digest`` migrates a plaintext file only when a profile names it, so
+    a token minted for a profile since removed, or placed by hand, stayed
+    plaintext on the volume for as long as nobody named it. Called at startup,
+    before the first profile load. A file that will not load may still be a
+    plaintext bearer, so ``TRENTINA_REQUIRE_HARDENED`` refuses to start over
+    one, as ``at_rest`` does over a file it cannot seal. Otherwise it is said
+    by name and left as it is: one a profile uses fails that profile's load
+    anyway.
+
+    Raises:
+        ConfigError: hardened, and a file did not load.
+    """
+    directory = tokens_dir()
+    if not directory.is_dir():
+        return 0
+    loaded = 0
+    failed: list[str] = []
+    for path in sorted(directory.iterdir()):
+        # The name shape refuses a dot, so a .bak or .staged is never loaded.
+        if not key_store.KEY_NAME_RE.fullmatch(path.name) or path.is_symlink():
+            continue
+        try:
+            read_digest(path.name)
+        except (OSError, ValueError, UnicodeDecodeError) as exc:
+            logger.warning(
+                "token_store: token %r could not be loaded: %s", path.name, exc_kind(exc)
+            )
+            failed.append(path.name)
+            continue
+        loaded += 1
+    if failed and bool_env("TRENTINA_REQUIRE_HARDENED", False):
+        raise ConfigError(
+            f"TRENTINA_REQUIRE_HARDENED is set and {len(failed)} stored token(s) could not "
+            f"be loaded, so may still be plaintext: {', '.join(failed)}"
+        )
+    return loaded

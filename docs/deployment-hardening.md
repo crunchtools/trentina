@@ -180,7 +180,8 @@ start when the KEK is unset, its file is unreadable, a line is too short, or a
 sealed file opens under no line. `secret_store put` holds to the same rule.
 
 Minted profile tokens (`/data/tokens`) are not sealed: they are stored as
-SHA-256 digests, and a file written before #868 is converted on first load.
+SHA-256 digests, and a plaintext file is converted at startup whether or not a
+profile names it. An agent that needs its token keeps it outside `/data`.
 The token is shown once, by `profile_token`, and is not recoverable after.
 `bearer_token_env` profiles are unchanged.
 
