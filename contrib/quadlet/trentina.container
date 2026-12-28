@@ -56,6 +56,9 @@ Environment=TRENTINA_PROFILES_PATH=/etc/trentina-live/profiles.yaml
 Volume=/srv/trentina/secrets:/run/secrets:ro,Z
 Environment=TRENTINA_GATEWAY_ENABLED=true
 Environment=TRENTINA_OAUTH_JWT_SIGNING_KEY_FILE=/run/secrets/oauth-jwt-signing-key
+# Seals federation keys and stored secrets under /data (#868); hardened mode
+# refuses to start without it. Never on /data itself.
+Environment=TRENTINA_SECRETS_KEK_FILE=/run/secrets/secrets-kek
 # Only for backends with auth: {type: oauth} (#479):
 #Environment=TRENTINA_BACKEND_TOKEN_KEY_FILE=/run/secrets/backend-token-key
 Environment=OPENROUTER_API_KEY_FILE=/run/secrets/openrouter-api-key
